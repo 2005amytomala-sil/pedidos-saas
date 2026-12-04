@@ -4,10 +4,14 @@ Backend API-first para pedidos en línea de restaurantes, desarrollado con Larav
 
 ## Entorno local
 
-Requiere Docker Desktop con Docker Compose. Ejecuta `docker compose up --build`
-y luego `docker compose exec app php artisan migrate --force`.
-La API queda disponible en `http://localhost:8000/api/estado` y PostgreSQL en
-el puerto `5433` del host.
+Requiere Docker Desktop con Docker Compose. Ejecuta `docker compose up --build`;
+el servicio `vite` instala las dependencias JavaScript y sirve los recursos en
+el puerto `5173`, sin instalar Node en Windows. Luego ejecuta
+`docker compose exec app php artisan migrate --force` y
+`docker compose exec app php artisan db:seed --class=RestaurantDemoSeeder --force`.
+La API queda en `http://localhost:8000`, PostgreSQL en el puerto `5433`, y los
+menús públicos en `http://localhost:8000/la-perla` y
+`http://localhost:8000/don-mario`.
 
 ## Autenticación JWT
 
@@ -106,3 +110,41 @@ foreach ($status in @('confirmado', 'en_preparacion', 'listo', 'entregado')) {
 
 La prueba automatizada usa solo `pedidos_saas_test`, protegida por la
 configuración de PHPUnit y el caso base de pruebas.
+
+## Menú público (paso 7A)
+
+Cada restaurante tiene colores almacenados en `tenants`; el seeder asigna azul
+marino y fondo claro a La Perla, y naranja y fondo cálido a Don Mario. La vista
+Blade compartida usa esos valores como variables CSS. El texto oscuro conserva
+contraste sobre los fondos, y los botones blancos sobre ambos colores principales.
+
+- `GET /api/public/restaurants/{slug}/menu`: devuelve nombre, colores y solo
+  productos disponibles.
+- `POST /api/public/restaurants/{slug}/orders`: acepta nombre, teléfono e items.
+  No requiere cuenta; el slug fija el restaurante. El precio y el total se
+  recalculan en el servidor y la respuesta solo incluye un número de pedido
+  aleatorio, no el ID interno, el total ni el teléfono. El historial registra
+  `changed_by = null` para este pedido de cliente.
+- `GET /{slug}`: página del menú y carrito. Un restaurante inexistente devuelve
+  404. Los menús tienen límite de 60 solicitudes por minuto y la creación de
+  pedidos, 8 por minuto por dirección IP.
+
+Ejemplo PowerShell para consultar el menú y enviar un pedido de invitado:
+
+```powershell
+$slug = 'la-perla'
+$menu = Invoke-RestMethod -Uri "http://localhost:8000/api/public/restaurants/$slug/menu"
+$product = $menu.products[0]
+$body = @{
+  customer_name = 'Ana'
+  customer_phone = '0991234567'
+  items = @(@{ product_id = $product.id; quantity = 2 })
+} | ConvertTo-Json -Depth 5
+$receipt = Invoke-RestMethod -Method Post `
+  -Uri "http://localhost:8000/api/public/restaurants/$slug/orders" `
+  -ContentType 'application/json' -Body $body
+$receipt.order_number
+```
+
+Los importes del carrito son estimados para orientar al cliente; el backend
+vuelve a consultar los productos del restaurante y determina el total final.

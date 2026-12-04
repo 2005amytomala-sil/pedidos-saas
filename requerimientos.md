@@ -50,3 +50,13 @@
 - [x] Guardar historial de estado con actor, origen, destino y fecha.
 - [x] Probar flujo, validaciones, permisos y aislamiento usando `pedidos_saas_test`.
 - [x] Actualizar README con ejemplos PowerShell y verificar migración, endpoints y pruebas.
+
+## Paso 7A: menu publico del cliente
+
+- [x] Añadir servicio Docker Node/Vite, Tailwind CSS v4 y Alpine.js sin requerir Node en Windows.
+- [x] Guardar colores por restaurante y asignar los temas de La Perla y Don Mario desde el seeder.
+- [x] Exponer menu y creacion de pedidos por slug con limite de solicitudes y sin datos privados.
+- [x] Reutilizar la creacion transaccional; calcular precios y total en servidor y permitir historial sin usuario.
+- [x] Crear pagina Blade responsive con productos, carrito, formulario, carga, errores y confirmacion.
+- [x] Verificar 404, validaciones, aislamiento, historial opcional, limite de solicitudes y compilacion con la base de pruebas.
+- [x] Actualizar README con endpoints, Docker/Vite y ejemplo PowerShell.

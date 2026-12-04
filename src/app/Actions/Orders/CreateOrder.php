@@ -8,11 +8,12 @@ use App\Models\OrderStatusHistory;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CreateOrder
 {
-    public function handle(array $data, User $actor): Order
+    public function handle(array $data, ?User $actor): Order
     {
         return DB::transaction(function () use ($data, $actor): Order {
             $ids = collect($data['items'])->pluck('product_id')->unique()->values();
@@ -37,12 +38,13 @@ class CreateOrder
             $order = Order::create([
                 'customer_name' => $data['customer_name'], 'customer_phone' => $data['customer_phone'],
                 'status' => OrderStatus::Recibido, 'total' => number_format($totalCents / 100, 2, '.', ''),
+                'public_number' => Str::upper(Str::random(12)),
             ]);
             foreach ($lines as $line) {
                 $order->items()->create($line);
             }
             OrderStatusHistory::create([
-                'order_id' => $order->id, 'changed_by' => $actor->id, 'from_status' => null,
+                'order_id' => $order->id, 'changed_by' => $actor?->id, 'from_status' => null,
                 'to_status' => OrderStatus::Recibido, 'changed_at' => now(),
             ]);
 

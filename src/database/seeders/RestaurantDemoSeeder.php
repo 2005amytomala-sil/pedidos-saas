@@ -22,6 +22,7 @@ class RestaurantDemoSeeder extends Seeder
             [
                 'name' => 'La Perla',
                 'slug' => 'la-perla',
+                'colors' => ['primary_color' => '#0B2A4A', 'background_color' => '#F2F6FA', 'surface_color' => '#FFFFFF', 'text_color' => '#172033'],
                 'admin' => ['name' => 'Admin La Perla', 'email' => 'admin@la-perla.test'],
                 'employee' => ['name' => 'Empleado La Perla', 'email' => 'empleado@la-perla.test'],
                 'order_phone' => '+593990000001',
@@ -39,6 +40,7 @@ class RestaurantDemoSeeder extends Seeder
             [
                 'name' => 'Don Mario',
                 'slug' => 'don-mario',
+                'colors' => ['primary_color' => '#C2410C', 'background_color' => '#FFF7ED', 'surface_color' => '#FFFFFF', 'text_color' => '#292016'],
                 'admin' => ['name' => 'Admin Don Mario', 'email' => 'admin@don-mario.test'],
                 'employee' => ['name' => 'Empleado Don Mario', 'email' => 'empleado@don-mario.test'],
                 'order_phone' => '+593990000002',
@@ -59,7 +61,7 @@ class RestaurantDemoSeeder extends Seeder
             foreach ($restaurants as $restaurant) {
                 $tenant = Tenant::updateOrCreate(
                     ['slug' => $restaurant['slug']],
-                    ['name' => $restaurant['name']],
+                    ['name' => $restaurant['name']] + $restaurant['colors'],
                 );
 
                 foreach ([[$restaurant['admin'], UserRole::Admin], [$restaurant['employee'], UserRole::Empleado]] as [$person, $role]) {

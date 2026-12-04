@@ -3,7 +3,9 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\PublicRestaurantController;
 use App\Http\Middleware\RequireRole;
+use App\Http\Middleware\ResolvePublicRestaurant;
 use App\Http\Middleware\ResolveTenant;
 use Illuminate\Support\Facades\Route;
 
@@ -12,6 +14,15 @@ Route::get('/estado', function () {
         'estado' => 'ok',
         'servicio' => 'pedidos-saas-api',
     ]);
+});
+
+Route::prefix('public/restaurants/{slug}')->group(function () {
+    Route::get('/menu', [PublicRestaurantController::class, 'menu'])
+        ->middleware(['throttle:60,1', ResolvePublicRestaurant::class])
+        ->name('public.restaurants.menu');
+    Route::post('/orders', [PublicRestaurantController::class, 'store'])
+        ->middleware(['throttle:8,1', ResolvePublicRestaurant::class])
+        ->name('public.restaurants.orders.store');
 });
 
 Route::prefix('auth')->group(function () {

@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['tenant_id', 'customer_name', 'customer_phone', 'status', 'total'])]
+#[Fillable(['tenant_id', 'customer_name', 'customer_phone', 'status', 'total', 'public_number'])]
 class Order extends Model
 {
     use HasTenantScope;
