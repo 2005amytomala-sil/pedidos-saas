@@ -6,6 +6,7 @@ use App\Enums\OrderStatus;
 use App\Enums\UserRole;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderStatusHistory;
 use App\Models\Product;
 use App\Models\Scopes\TenantScope;
 use App\Models\Tenant;
@@ -72,6 +73,7 @@ class RestaurantDemoSeeder extends Seeder
                         ],
                     );
                 }
+                $admin = User::where('email', $restaurant['admin']['email'])->firstOrFail();
 
                 $products = [];
                 foreach ($restaurant['products'] as $name => $details) {
@@ -114,6 +116,16 @@ class RestaurantDemoSeeder extends Seeder
                 }
 
                 $order->update(['total' => number_format($totalCents / 100, 2, '.', '')]);
+
+                OrderStatusHistory::withoutGlobalScope(TenantScope::class)->where('order_id', $order->id)->delete();
+                OrderStatusHistory::withoutGlobalScope(TenantScope::class)->create([
+                    'tenant_id' => $tenant->id,
+                    'order_id' => $order->id,
+                    'changed_by' => $admin->id,
+                    'from_status' => null,
+                    'to_status' => $order->status,
+                    'changed_at' => $order->created_at,
+                ]);
             }
         });
     }

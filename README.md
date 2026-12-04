@@ -50,3 +50,59 @@ consultar productos; solo admin puede crearlos.
 - `POST /api/products`: solo admin. Acepta `name`, `description`, `price` y
   `available`; `tenant_id` enviado por el cliente se ignora y se asigna desde
   el contexto autenticado.
+
+## Productos y pedidos (paso 6)
+
+Solo el admin puede modificar (`PATCH /api/products/{id}`) o eliminar
+(`DELETE /api/products/{id}`) productos. En el PATCH se pueden enviar `name`,
+`description`, `price` o `available`; un producto usado en un pedido no se
+puede eliminar (409). Tanto admin como empleado pueden crear y consultar
+pedidos y cambiar su estado.
+
+- `POST /api/orders`: requiere `customer_name`, `customer_phone` e `items`
+  (cada línea con `product_id` y `quantity`). El servidor toma el precio vigente
+  y calcula el total. Productos ajenos o no disponibles producen 422.
+- `GET /api/orders?status=recibido&per_page=15`: lista paginada, filtrable por
+  estado.
+- `GET /api/orders/{id}`: devuelve el pedido, sus líneas y el historial.
+- `PATCH /api/orders/{id}/status`: recibe `{"status":"confirmado"}`. El camino
+  normal es `recibido`, `confirmado`, `en_preparacion`, `listo`, `entregado`.
+  Solo admin puede cancelar pedidos recibidos o confirmados. Un salto inválido
+  devuelve 409. El historial guarda autor, estados y fecha.
+
+### Probar un pedido desde PowerShell
+
+Con Docker en marcha, inicia sesión como admin y guarda el token:
+
+```powershell
+$login = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/auth/login `
+  -ContentType 'application/json' `
+  -Body (@{ email = 'admin@la-perla.test'; password = 'password' } | ConvertTo-Json)
+$headers = @{ Authorization = "Bearer $($login.access_token)" }
+```
+
+Crea un producto (puedes omitirlo y usar uno de `GET /api/products`):
+
+```powershell
+$product = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/products `
+  -Headers $headers -ContentType 'application/json' `
+  -Body (@{ name = 'Ceviche demo'; description = 'Ceviche fresco'; price = 8.50; available = $true } | ConvertTo-Json)
+```
+
+Crea el pedido, lista pedidos, revisa el detalle y avanza por los estados:
+
+```powershell
+$order = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/orders `
+  -Headers $headers -ContentType 'application/json' `
+  -Body (@{ customer_name = 'Ana'; customer_phone = '0991234567'; items = @(@{ product_id = $product.data.id; quantity = 2 }) } | ConvertTo-Json -Depth 5)
+$orderId = $order.data.id
+Invoke-RestMethod -Uri 'http://localhost:8000/api/orders?status=recibido' -Headers $headers
+Invoke-RestMethod -Uri "http://localhost:8000/api/orders/$orderId" -Headers $headers
+foreach ($status in @('confirmado', 'en_preparacion', 'listo', 'entregado')) {
+  Invoke-RestMethod -Method Patch -Uri "http://localhost:8000/api/orders/$orderId/status" `
+    -Headers $headers -ContentType 'application/json' -Body (@{ status = $status } | ConvertTo-Json)
+}
+```
+
+La prueba automatizada usa solo `pedidos_saas_test`, protegida por la
+configuración de PHPUnit y el caso base de pruebas.

@@ -28,4 +28,9 @@ class Tenant extends Model
     {
         return $this->hasMany(OrderItem::class);
     }
+
+    public function orderStatusHistories(): HasMany
+    {
+        return $this->hasMany(OrderStatusHistory::class);
+    }
 }

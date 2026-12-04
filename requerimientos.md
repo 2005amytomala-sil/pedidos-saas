@@ -40,3 +40,13 @@
 - [x] Verificar 404 al consultar producto ajeno y ausencia de mezcla entre peticiones consecutivas.
 - [x] Verificar pruebas con `pedidos_saas_test`, incluida seguridad de la base de desarrollo.
 - [x] Actualizar README con aislamiento, roles y endpoints de productos.
+
+## Paso 6: flujo de pedidos
+
+- [x] Agregar edición/disponibilidad admin de productos y evitar borrar productos usados.
+- [x] Crear pedidos transaccionalmente con precios y total calculados en servidor.
+- [x] Añadir listado paginado con filtro, detalle con líneas y cambio de estado.
+- [x] Restringir transiciones, cancelación admin y serializar cambios concurrentes con bloqueo de fila.
+- [x] Guardar historial de estado con actor, origen, destino y fecha.
+- [x] Probar flujo, validaciones, permisos y aislamiento usando `pedidos_saas_test`.
+- [x] Actualizar README con ejemplos PowerShell y verificar migración, endpoints y pruebas.

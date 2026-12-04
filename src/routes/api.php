@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\ProductController;
 use App\Http\Middleware\RequireRole;
 use App\Http\Middleware\ResolveTenant;
@@ -36,4 +37,16 @@ Route::middleware(['auth:api', ResolveTenant::class])->group(function () {
     Route::post('/products', [ProductController::class, 'store'])
         ->middleware(RequireRole::class.':admin')
         ->name('products.store');
+
+    Route::middleware(RequireRole::class.':admin')->group(function () {
+        Route::patch('/products/{product}', [ProductController::class, 'update'])->name('products.update');
+        Route::delete('/products/{product}', [ProductController::class, 'destroy'])->name('products.destroy');
+    });
+
+    Route::middleware(RequireRole::class.':admin,empleado')->group(function () {
+        Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
+        Route::post('/orders', [OrderController::class, 'store'])->name('orders.store');
+        Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
+        Route::patch('/orders/{order}/status', [OrderController::class, 'updateStatus'])->name('orders.status');
+    });
 });

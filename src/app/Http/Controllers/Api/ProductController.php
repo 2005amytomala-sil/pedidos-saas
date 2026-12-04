@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreProductRequest;
+use App\Http\Requests\UpdateProductRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class ProductController extends Controller
 {
@@ -29,5 +32,29 @@ class ProductController extends Controller
     public function show(Product $product): ProductResource
     {
         return ProductResource::make($product);
+    }
+
+    public function update(UpdateProductRequest $request, Product $product): ProductResource
+    {
+        $data = $request->validated();
+        if ($data === []) {
+            abort(422, 'Envía al menos un campo para actualizar.');
+        }
+        $product->update($data);
+
+        return ProductResource::make($product->refresh());
+    }
+
+    public function destroy(Product $product): JsonResponse
+    {
+        DB::transaction(function () use ($product): void {
+            $locked = Product::query()->lockForUpdate()->findOrFail($product->id);
+            if ($locked->orderItems()->exists()) {
+                throw new ConflictHttpException('No se puede eliminar un producto que aparece en pedidos.');
+            }
+            $locked->delete();
+        });
+
+        return response()->json([], 204);
     }
 }
