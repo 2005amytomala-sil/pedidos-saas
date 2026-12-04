@@ -1,0 +1,115 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Enums\OrderStatus;
+use App\Enums\UserRole;
+use App\Models\Order;
+use App\Models\Product;
+use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
+
+class RestaurantDemoSeeder extends Seeder
+{
+    public function run(): void
+    {
+        $restaurants = [
+            [
+                'name' => 'La Perla',
+                'slug' => 'la-perla',
+                'admin' => ['name' => 'Admin La Perla', 'email' => 'admin@la-perla.test'],
+                'employee' => ['name' => 'Empleado La Perla', 'email' => 'empleado@la-perla.test'],
+                'order_phone' => '+593990000001',
+                'products' => [
+                    'Ceviche de camarón' => ['description' => 'Camarón fresco con limón y cebolla.', 'price' => '8.50'],
+                    'Arroz marinero' => ['description' => 'Arroz con mariscos de la casa.', 'price' => '12.00'],
+                    'Encocado de pescado' => ['description' => 'Pescado en salsa de coco.', 'price' => '11.50'],
+                    'Ceviche mixto' => ['description' => 'Camarón y pescado con limón.', 'price' => '10.50'],
+                ],
+                'order_items' => [
+                    'Ceviche de camarón' => 2,
+                    'Arroz marinero' => 1,
+                ],
+            ],
+            [
+                'name' => 'Don Mario',
+                'slug' => 'don-mario',
+                'admin' => ['name' => 'Admin Don Mario', 'email' => 'admin@don-mario.test'],
+                'employee' => ['name' => 'Empleado Don Mario', 'email' => 'empleado@don-mario.test'],
+                'order_phone' => '+593990000002',
+                'products' => [
+                    'Pizza Margarita' => ['description' => 'Tomate, mozzarella y albahaca.', 'price' => '9.00'],
+                    'Pizza Pepperoni' => ['description' => 'Mozzarella y pepperoni.', 'price' => '11.00'],
+                    'Pizza Hawaiana' => ['description' => 'Jamón y piña.', 'price' => '10.00'],
+                    'Lasaña de carne' => ['description' => 'Lasaña horneada de la casa.', 'price' => '12.50'],
+                ],
+                'order_items' => [
+                    'Pizza Pepperoni' => 1,
+                    'Pizza Hawaiana' => 2,
+                ],
+            ],
+        ];
+
+        DB::transaction(function () use ($restaurants): void {
+            foreach ($restaurants as $restaurant) {
+                $tenant = Tenant::updateOrCreate(
+                    ['slug' => $restaurant['slug']],
+                    ['name' => $restaurant['name']],
+                );
+
+                foreach ([[$restaurant['admin'], UserRole::Admin], [$restaurant['employee'], UserRole::Empleado]] as [$person, $role]) {
+                    User::updateOrCreate(
+                        ['email' => $person['email']],
+                        [
+                            'tenant_id' => $tenant->id,
+                            'name' => $person['name'],
+                            'password' => 'password',
+                            'role' => $role,
+                        ],
+                    );
+                }
+
+                $products = [];
+                foreach ($restaurant['products'] as $name => $details) {
+                    $products[$name] = Product::updateOrCreate(
+                        ['tenant_id' => $tenant->id, 'name' => $name],
+                        [
+                            'description' => $details['description'],
+                            'price' => $details['price'],
+                            'available' => true,
+                        ],
+                    );
+                }
+
+                $order = Order::updateOrCreate(
+                    ['tenant_id' => $tenant->id, 'customer_phone' => $restaurant['order_phone']],
+                    [
+                        'customer_name' => 'Cliente de prueba',
+                        'status' => OrderStatus::Recibido,
+                        'total' => '0.00',
+                    ],
+                );
+
+                // Rebuild this demo order's lines so repeated seeding stays deterministic.
+                $order->items()->delete();
+                $totalCents = 0;
+
+                foreach ($restaurant['order_items'] as $productName => $quantity) {
+                    $product = $products[$productName];
+                    $order->items()->create([
+                        'tenant_id' => $tenant->id,
+                        'product_id' => $product->id,
+                        'quantity' => $quantity,
+                        'unit_price' => $product->price,
+                    ]);
+
+                    $totalCents += (int) round((float) $product->price * 100) * $quantity;
+                }
+
+                $order->update(['total' => number_format($totalCents / 100, 2, '.', '')]);
+            }
+        });
+    }
+}
