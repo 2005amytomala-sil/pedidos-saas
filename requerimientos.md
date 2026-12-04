@@ -29,3 +29,14 @@
 - [x] Crear pruebas automatizadas que usan solo `pedidos_saas_test`.
 - [x] Verificar los casos de autenticación y la protección de la base de desarrollo.
 - [x] Actualizar README con uso, pruebas y correos de demostración.
+
+## Paso 5: aislamiento multitenant y roles
+
+- [x] Verificar el tenant del claim JWT contra el tenant actual del usuario y mantenerlo solo durante la petición.
+- [x] Aplicar scope global seguro por defecto a productos, pedidos y líneas; hacer explícitos los bypasses del seeder y pruebas.
+- [x] Ejecutar middleware tenant después de autenticar y antes del route model binding.
+- [x] Comprobar permisos de lectura para admin/empleado y escritura solo para admin usando el rol actual de la base.
+- [x] Implementar listado, detalle y creación validada de productos; ignorar `tenant_id` del body.
+- [x] Verificar 404 al consultar producto ajeno y ausencia de mezcla entre peticiones consecutivas.
+- [x] Verificar pruebas con `pedidos_saas_test`, incluida seguridad de la base de desarrollo.
+- [x] Actualizar README con aislamiento, roles y endpoints de productos.

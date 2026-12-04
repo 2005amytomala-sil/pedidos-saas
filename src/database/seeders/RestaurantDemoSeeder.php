@@ -5,7 +5,9 @@ namespace Database\Seeders;
 use App\Enums\OrderStatus;
 use App\Enums\UserRole;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\Scopes\TenantScope;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -73,7 +75,7 @@ class RestaurantDemoSeeder extends Seeder
 
                 $products = [];
                 foreach ($restaurant['products'] as $name => $details) {
-                    $products[$name] = Product::updateOrCreate(
+                    $products[$name] = Product::withoutGlobalScope(TenantScope::class)->updateOrCreate(
                         ['tenant_id' => $tenant->id, 'name' => $name],
                         [
                             'description' => $details['description'],
@@ -83,7 +85,7 @@ class RestaurantDemoSeeder extends Seeder
                     );
                 }
 
-                $order = Order::updateOrCreate(
+                $order = Order::withoutGlobalScope(TenantScope::class)->updateOrCreate(
                     ['tenant_id' => $tenant->id, 'customer_phone' => $restaurant['order_phone']],
                     [
                         'customer_name' => 'Cliente de prueba',
@@ -93,12 +95,15 @@ class RestaurantDemoSeeder extends Seeder
                 );
 
                 // Rebuild this demo order's lines so repeated seeding stays deterministic.
-                $order->items()->delete();
+                OrderItem::withoutGlobalScope(TenantScope::class)
+                    ->where('order_id', $order->id)
+                    ->delete();
                 $totalCents = 0;
 
                 foreach ($restaurant['order_items'] as $productName => $quantity) {
                     $product = $products[$productName];
-                    $order->items()->create([
+                    OrderItem::withoutGlobalScope(TenantScope::class)->create([
+                        'order_id' => $order->id,
                         'tenant_id' => $tenant->id,
                         'product_id' => $product->id,
                         'quantity' => $quantity,

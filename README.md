@@ -32,3 +32,21 @@ Las pruebas usan una base PostgreSQL separada llamada `pedidos_saas_test`.
 Créala una vez con `docker compose exec db createdb -U pedidos pedidos_saas_test`
 y ejecuta `docker compose exec app php artisan test`. La configuración de PHPUnit
 fuerza esa base y el caso base aborta si detecta otro nombre.
+
+## Aislamiento multitenant
+
+En rutas protegidas, primero se valida el JWT. El middleware compara el
+`tenant_id` firmado con el tenant actual del usuario y establece el contexto
+solo para esa petición. No se toma el tenant del body ni de la URL. Si el token
+ya no corresponde al tenant del usuario en la base, la petición se rechaza.
+
+Los modelos `Product`, `Order` y `OrderItem` aplican un filtro global: sin
+contexto tenant no devuelven filas. El middleware tenant se ejecuta antes del
+binding de modelos, por eso un producto de otro restaurante responde 404.
+Los roles se leen del usuario actual en la base: admin y empleado pueden
+consultar productos; solo admin puede crearlos.
+
+- `GET /api/products` y `GET /api/products/{id}`: admin y empleado.
+- `POST /api/products`: solo admin. Acepta `name`, `description`, `price` y
+  `available`; `tenant_id` enviado por el cliente se ignora y se asigna desde
+  el contexto autenticado.
