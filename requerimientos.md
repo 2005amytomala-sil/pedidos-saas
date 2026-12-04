@@ -18,3 +18,14 @@
 - [x] Crear modelos Eloquent con relaciones y casts.
 - [x] Crear seeder idempotente para La Perla y Don Mario, con usuarios, productos y pedidos de prueba.
 - [x] Verificar migraciones, segunda ejecución del seeder, relaciones, casts y restricciones de integridad.
+
+## Paso 4: autenticación con JWT
+
+- [x] Verificar compatibilidad de `php-open-source-saver/jwt-auth` con PHP 8.4 y Laravel 13, e instalar sin ignorar requisitos.
+- [x] Configurar guard `api`, secreto JWT fuera de Git y expiración del token.
+- [x] Incluir `tenant_id` y `role` en el token.
+- [x] Implementar login, consulta de usuario/restaurante y cierre de sesión.
+- [x] Responder en JSON con 401/422 y limitar intentos de login.
+- [x] Crear pruebas automatizadas que usan solo `pedidos_saas_test`.
+- [x] Verificar los casos de autenticación y la protección de la base de desarrollo.
+- [x] Actualizar README con uso, pruebas y correos de demostración.
