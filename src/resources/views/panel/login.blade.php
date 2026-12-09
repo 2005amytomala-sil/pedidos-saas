@@ -4,14 +4,14 @@
 
 @section('content')
 <main x-data="staffLogin()" class="grid min-h-screen lg:grid-cols-2">
-    <section class="relative hidden flex-col justify-between overflow-hidden p-10 text-white lg:flex" style="background-color: #0B2A4A">
+    <section class="relative hidden flex-col justify-between overflow-hidden p-10 text-white lg:flex" style="background-color: var(--brand)">
         <a href="/" class="text-lg font-black tracking-wide">PEDIDOS SAAS</a>
         <div class="relative z-10 max-w-lg">
-            <p class="mb-3 text-sm font-bold uppercase tracking-[0.2em] text-blue-200">Portal del restaurante</p>
+            <p class="mb-3 text-sm font-bold uppercase tracking-[0.2em] text-white/80">Portal del restaurante</p>
             <h1 class="text-5xl font-black leading-tight">Tu equipo, tus pedidos, en un solo lugar.</h1>
             <p class="mt-5 max-w-md text-lg leading-8 text-blue-100">Ingresa para revisar pedidos y mantener tu menú al día.</p>
         </div>
-        <p class="text-sm text-blue-200">Acceso reservado al personal del restaurante.</p>
+        <p class="text-sm text-white/80">Acceso reservado al personal del restaurante.</p>
         <div class="pointer-events-none absolute -bottom-28 -right-24 size-96 rounded-full border-[48px] border-white/5"></div>
     </section>
 

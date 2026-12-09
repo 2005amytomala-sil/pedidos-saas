@@ -7,6 +7,7 @@ use App\Support\RestaurantTheme;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
 
 class AuthController extends Controller
 {
@@ -24,11 +25,13 @@ class AuthController extends Controller
             return response()->json(['message' => 'Credenciales incorrectas.'], 401);
         }
 
+        $tenantSlug = $guard->user()->tenant->slug;
+
         return response()->json([
             'access_token' => $token,
             'token_type' => 'bearer',
             'expires_in' => $guard->factory()->getTTL() * 60,
-        ]);
+        ])->withCookie(cookie('restaurant_theme', Crypt::encrypt($tenantSlug, false), $guard->factory()->getTTL(), '/', null, $request->isSecure(), true, false, 'lax'));
     }
 
     public function me(): JsonResponse
@@ -56,6 +59,7 @@ class AuthController extends Controller
     {
         Auth::guard('api')->logout();
 
-        return response()->json(['message' => 'Sesión cerrada.']);
+        return response()->json(['message' => 'Sesión cerrada.'])
+            ->withCookie(cookie()->forget('restaurant_theme'));
     }
 }

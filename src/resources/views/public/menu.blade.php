@@ -1,18 +1,10 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" style="--brand: {{ $colors['primary'] }}; --page: {{ $colors['background'] }}; --surface: {{ $colors['surface'] }}; --ink: {{ $colors['text'] }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="{{ $colors['primary'] }}">
     <title>{{ $restaurantName }} | Menú y pedidos</title>
-    <style>
-        :root {
-            --brand: {{ $colors['primary'] }};
-            --page: {{ $colors['background'] }};
-            --surface: {{ $colors['surface'] }};
-            --ink: {{ $colors['text'] }};
-        }
-    </style>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-screen bg-[var(--page)] text-[var(--ink)] antialiased">
@@ -30,7 +22,7 @@
                     <a x-show="staffMode" href="/panel" class="rounded-lg px-3 py-2 text-white" style="background-color: var(--brand)">Volver al panel</a>
                     <div x-show="!staffMode" class="flex items-center justify-between gap-3 sm:gap-5">
                         <a href="/" class="text-slate-600 hover:text-slate-900">Restaurantes</a>
-                        <a href="/panel/login" class="rounded-lg px-3 py-2 text-white" style="background-color: var(--brand)">Acceso del personal</a>
+                        <a href="/panel/login?restaurant={{ urlencode($slug) }}" class="rounded-lg px-3 py-2 text-white" style="background-color: var(--brand)">Acceso del personal</a>
                     </div>
                 </nav>
             </div>

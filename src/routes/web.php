@@ -15,7 +15,27 @@ Route::get('/', function () {
     )]);
 });
 
-Route::view('/panel/login', 'panel.login')->name('panel.login');
-Route::view('/panel', 'panel.index')->name('panel');
+$themeForSlug = static function (?string $slug): array {
+    $tenant = $slug ? Tenant::query()->where('slug', $slug)->first() : null;
+
+    return $tenant ? RestaurantTheme::colors($tenant) : [
+        'primary' => '#0B2A4A',
+        'background' => '#F2F6FA',
+        'surface' => '#FFFFFF',
+        'text' => '#172033',
+    ];
+};
+
+Route::get('/panel/login', function (\Illuminate\Http\Request $request) use ($themeForSlug) {
+    $colors = $themeForSlug($request->query('restaurant') ?: $request->cookie('restaurant_theme'));
+
+    return view('panel.login', compact('colors'));
+})->name('panel.login');
+
+Route::get('/panel', function (\Illuminate\Http\Request $request) use ($themeForSlug) {
+    $colors = $themeForSlug($request->cookie('restaurant_theme'));
+
+    return view('panel.index', compact('colors'));
+})->name('panel');
 
 Route::get('/{slug}', [PublicMenuPageController::class, 'show'])->name('public.menu');

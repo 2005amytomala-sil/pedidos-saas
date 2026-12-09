@@ -7,6 +7,7 @@
     <header class="border-b border-black/5 bg-[var(--surface)]">
         <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
             <div class="min-w-0">
+                <span class="mr-2 inline-grid size-8 place-items-center rounded-lg text-sm font-black text-white" style="background-color: var(--brand)" aria-hidden="true" x-text="restaurant?.name?.charAt(0) || 'R'"></span>
                 <p class="truncate text-lg font-black" x-text="restaurant?.name || 'Panel del restaurante'"></p>
                 <p class="text-xs font-medium text-slate-500">Gestión de pedidos</p>
             </div>

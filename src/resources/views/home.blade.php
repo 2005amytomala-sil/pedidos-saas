@@ -28,7 +28,7 @@
         @else
             <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 @foreach ($restaurants as $restaurant)
-                    <a href="/{{ $restaurant->slug }}" class="group overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg">
+                    <a href="/{{ $restaurant->slug }}" class="group overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg" style="--brand: {{ $themes[$restaurant->slug]['primary'] }}">
                         <div class="relative h-52 overflow-hidden">
                             <img src="/images/restaurants/{{ $restaurant->slug }}.jpg" alt="Platillos de {{ $restaurant->name }}" class="size-full object-cover transition duration-500 group-hover:scale-105" loading="lazy">
                             <div class="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/10 to-transparent"></div>
@@ -36,7 +36,7 @@
                         </div>
                         <div class="flex items-center justify-between gap-3 p-5">
                             <span class="text-sm font-medium text-slate-600">Ver menú y pedir</span>
-                            <span class="grid size-10 place-items-center rounded-full text-lg font-bold text-white transition group-hover:translate-x-1" style="background-color: {{ $themes[$restaurant->slug]['primary'] }}" aria-hidden="true">→</span>
+                            <span class="grid size-10 place-items-center rounded-full text-lg font-bold text-white transition group-hover:translate-x-1" style="background-color: var(--brand)" aria-hidden="true">→</span>
                         </div>
                     </a>
                 @endforeach
