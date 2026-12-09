@@ -26,13 +26,12 @@
                         <span class="text-xs font-medium text-slate-500">Menú y pedidos en línea</span>
                     </span>
                 </a>
-                <nav class="flex items-center justify-between gap-3 text-xs font-bold sm:gap-5 sm:text-sm" aria-label="Navegación">
-                    @if ($fromPanel)
-                        <a href="/panel" class="rounded-lg px-3 py-2 text-white" style="background-color: var(--brand)">← Gestión de pedidos</a>
-                    @else
+                <nav x-cloak x-show="staffModeChecked" class="flex items-center justify-between gap-3 text-xs font-bold sm:gap-5 sm:text-sm" aria-label="Navegación">
+                    <a x-show="staffMode" href="/panel" class="rounded-lg px-3 py-2 text-white" style="background-color: var(--brand)">Volver al panel</a>
+                    <div x-show="!staffMode" class="flex items-center justify-between gap-3 sm:gap-5">
                         <a href="/" class="text-slate-600 hover:text-slate-900">Restaurantes</a>
                         <a href="/panel/login" class="rounded-lg px-3 py-2 text-white" style="background-color: var(--brand)">Acceso del personal</a>
-                    @endif
+                    </div>
                 </nav>
             </div>
         </header>
@@ -40,8 +39,8 @@
         <main class="mx-auto max-w-6xl px-4 pb-28 pt-8 sm:px-6 sm:pt-12 lg:pb-12">
             <section class="mb-8 max-w-2xl sm:mb-10">
                 <p class="mb-2 text-sm font-bold uppercase tracking-[0.18em]" style="color: var(--brand)">Hecho para disfrutar</p>
-                <h1 class="text-3xl font-black tracking-tight sm:text-5xl">Pide tus favoritos</h1>
-                <p class="mt-3 text-base leading-7 text-slate-600 sm:text-lg">Elige lo que te gusta, revisa tu carrito y envía tu pedido directamente a {{ $restaurantName }}.</p>
+                <h1 class="text-3xl font-black tracking-tight sm:text-5xl" x-text="staffMode ? 'Menú de consulta' : 'Pide tus favoritos'"></h1>
+                <p class="mt-3 text-base leading-7 text-slate-600 sm:text-lg" x-text="staffMode ? 'Consulta los productos disponibles.' : 'Elige lo que te gusta, revisa tu carrito y envía tu pedido.'"></p>
             </section>
 
             <div x-show="loading" class="mb-6 flex items-center gap-3 rounded-2xl bg-[var(--surface)] p-5 text-sm font-medium shadow-sm" role="status">
@@ -64,7 +63,7 @@
                 </section>
             </template>
 
-            <div x-show="!receipt" class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+            <div x-show="!receipt" class="grid gap-8 lg:items-start" :class="staffMode ? 'lg:grid-cols-1' : 'lg:grid-cols-[minmax(0,1fr)_360px]'">
                 <section aria-labelledby="menu-title">
                     <div class="mb-4 flex items-end justify-between gap-3">
                         <div>
@@ -103,9 +102,14 @@
                                 <h3 class="text-lg font-bold leading-snug" x-text="product.name"></h3>
                                 <p class="mt-1 flex-1 text-sm leading-6 text-slate-600" x-text="product.description || 'Una opción deliciosa preparada al momento.'"></p>
                                 <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                                    <span class="text-sm font-semibold text-slate-600" x-show="quantity(product.id) > 0" x-text="`En carrito: ${quantity(product.id)}`"></span>
-                                    <span x-show="quantity(product.id) === 0" class="text-sm text-slate-400">Disponible</span>
-                                    <button type="button" @click="changeQuantity(product.id, 1)" class="ml-auto rounded-lg px-4 py-2 text-sm font-bold text-white transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-offset-2" style="background-color: var(--brand)" :aria-label="`Agregar ${product.name} al carrito`">Agregar +</button>
+                                    <span x-show="staffMode" class="text-sm font-semibold text-slate-500">Solo consulta</span>
+                                    <template x-if="!staffMode">
+                                        <div class="flex w-full items-center justify-between">
+                                            <span class="text-sm font-semibold text-slate-600" x-show="quantity(product.id) > 0" x-text="`En carrito: ${quantity(product.id)}`"></span>
+                                            <span x-show="quantity(product.id) === 0" class="text-sm text-slate-400">Disponible</span>
+                                            <button type="button" @click="changeQuantity(product.id, 1)" class="ml-auto rounded-lg px-4 py-2 text-sm font-bold text-white transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-offset-2" style="background-color: var(--brand)" :aria-label="`Agregar ${product.name} al carrito`">Agregar +</button>
+                                        </div>
+                                    </template>
                                 </div>
                             </article>
                         </template>
@@ -117,6 +121,8 @@
                     </div>
                 </section>
 
+                <template x-if="!staffMode">
+                <div>
                 <div x-show="cartOpen && !isDesktop" x-cloak @click="cartOpen = false" class="fixed inset-0 z-40 bg-slate-950/45 lg:hidden" aria-hidden="true"></div>
                 <aside x-show="cartOpen || isDesktop" x-cloak class="fixed inset-x-0 bottom-0 z-50 max-h-[88vh] overflow-y-auto rounded-t-3xl bg-[var(--surface)] p-5 shadow-2xl ring-1 ring-black/5 sm:p-6 lg:sticky lg:inset-x-auto lg:bottom-auto lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:rounded-3xl lg:shadow-md" aria-labelledby="cart-title">
                     <div class="flex items-center justify-between">
@@ -169,13 +175,17 @@
                     </form>
                     <p class="mt-4 text-center text-xs text-slate-500">Tu pedido se enviará directamente a {{ $restaurantName }}.</p>
                 </aside>
+                </div>
+                </template>
             </div>
         </main>
 
+        <template x-if="!staffMode">
         <button type="button" x-show="!isDesktop && !cartOpen && !receipt" x-cloak @click="cartOpen = true" class="fixed inset-x-4 bottom-4 z-30 flex items-center justify-between rounded-2xl px-5 py-4 font-bold text-white shadow-xl lg:hidden" style="background-color: var(--brand)">
             <span x-text="`Ver carrito · ${cartCount} productos`"></span>
             <span x-text="money(estimatedTotal)"></span>
         </button>
+        </template>
 
         <footer class="mx-auto max-w-6xl px-4 pb-8 text-center text-xs text-slate-500 sm:px-6">
             © {{ date('Y') }} {{ $restaurantName }} · Pedido en línea

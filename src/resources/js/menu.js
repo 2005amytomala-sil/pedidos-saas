@@ -19,16 +19,40 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
     sending: false,
     error: '',
     receipt: null,
+    staffMode: false,
+    staffModeChecked: false,
     cartOpen: false,
     isDesktop: window.matchMedia('(min-width: 1024px)').matches,
     mediaQuery: null,
     mediaHandler: null,
 
-    init() {
+    async init() {
         this.mediaQuery = window.matchMedia('(min-width: 1024px)');
         this.mediaHandler = (event) => { this.isDesktop = event.matches; };
         this.mediaQuery.addEventListener('change', this.mediaHandler);
+        await this.detectStaffMode();
         this.loadMenu();
+    },
+
+    async detectStaffMode() {
+        const token = sessionStorage.getItem('pedidos_saas_access_token');
+        const expiry = Number(sessionStorage.getItem('pedidos_saas_token_expires_at') || 0);
+        if (!token || (expiry && Date.now() >= expiry)) {
+            this.staffModeChecked = true;
+            return;
+        }
+
+        try {
+            const response = await fetch('/api/auth/me', {
+                headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+            });
+            const identity = await response.json();
+            this.staffMode = response.ok && identity.restaurant?.slug === this.slug;
+        } catch {
+            this.staffMode = false;
+        } finally {
+            this.staffModeChecked = true;
+        }
     },
 
     destroy() {

@@ -2,7 +2,34 @@
 
 Backend API-first para pedidos en línea de restaurantes, desarrollado con Laravel.
 
-## Entorno local
+## Instalación desde cero
+
+Requiere Docker Desktop con Docker Compose. Desde PowerShell, en la raíz del
+repositorio, copia la configuración local y prepara las dependencias PHP dentro
+del contenedor. `.env.example` contiene valores locales para Compose, no claves
+reales; genera tus propias claves antes de iniciar la aplicación.
+
+```powershell
+Copy-Item src/.env.example src/.env
+docker compose build app
+docker compose run --rm --no-deps app composer install --no-interaction
+docker compose run --rm --no-deps app php artisan key:generate --force
+docker compose run --rm --no-deps app php artisan jwt:secret --force
+docker compose up --build -d
+docker compose exec -T app php artisan migrate --force
+docker compose exec -T app php artisan db:seed --class=RestaurantDemoSeeder --force
+docker compose exec -T db createdb -U pedidos pedidos_saas_test
+docker compose exec -T app php artisan test
+docker compose exec -T vite npm run build
+```
+
+El servicio `vite` instala las dependencias JavaScript al arrancar. La base
+`pedidos_saas_test` se crea una sola vez; si ya existe, omite `createdb`.
+La base normal de desarrollo es `pedidos_saas`; no uses `migrate:fresh` ni
+`migrate:rollback` contra ella. El `.env` local no se versiona; cambia los
+valores de demostración antes de desplegar.
+
+## Servicios locales
 
 Requiere Docker Desktop con Docker Compose. Ejecuta `docker compose up --build`;
 el servicio `vite` instala las dependencias JavaScript y sirve los recursos en
@@ -56,6 +83,20 @@ consultar productos; solo admin puede crearlos.
   asigna desde el contexto autenticado.
 
 ## Productos y pedidos (paso 6)
+
+### Equivalencia de estados del caso práctico
+
+| Estado genérico | Estado en restaurante | Motivo |
+|---|---|---|
+| `pendiente` | `recibido` | El pedido llegó y espera que el restaurante lo acepte. |
+| `pagado` | `confirmado` (aproximación operativa) | El restaurante aceptó el pedido. El sistema no procesa pagos, así que este estado no demuestra que hubo un cobro. |
+| `procesando` | `en_preparacion` | La cocina prepara los productos. |
+| `enviado` | `listo` y luego `entregado` | El flujo separa que el pedido esté preparado del momento en que el cliente lo recibe. |
+| `cancelado` | `cancelado` | Se conserva la condición terminal; la cancelación depende del rol y del estado actual. |
+
+La adaptación es adecuada para un restaurante sin pago en línea: `confirmado`
+significa aceptación operativa, no pago liquidado. `listo` y `entregado`
+separan preparación y entrega al cliente.
 
 Solo el admin puede modificar (`PATCH /api/products/{id}`) o eliminar
 (`DELETE /api/products/{id}`) productos. En el PATCH se pueden enviar `name`,

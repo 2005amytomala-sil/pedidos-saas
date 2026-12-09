@@ -71,6 +71,14 @@
 - [x] Mostrar los datos con x-text, estados de carga/error/vacio y diseno responsive.
 - [x] Verificar con pedidos_saas_test, compilar Vite y actualizar README.
 
+## Paso 8A: instalación, errores seguros y menú de consulta del personal
+
+- [x] `APP_DEBUG=false` en `.env.example` y `.env`; pruebas 403, 404 y 422 sin datos internos.
+- [ ] Instalación limpia documentada; la ejecución completa en copia temporal no quedó verificada de extremo a extremo.
+- [x] Equivalencia de estados documentada, incluida la aclaración de que `confirmado` no prueba un pago.
+- [ ] Menú valida JWT con `/api/auth/me`; mismo tenant ve consulta y regreso al panel sin carrito ni formulario. Implementado y compilado; falta verificarlo en navegador.
+- [x] Suite completa y build Vite aprobados.
+
 ## Correcciones y mejoras visuales del frontend
 
 - [x] Definir color neutro para el login y mantener visible el formulario mientras se valida la sesion.

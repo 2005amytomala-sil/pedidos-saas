@@ -15,7 +15,7 @@
                     <p class="max-w-48 truncate text-sm font-bold" x-text="user?.name"></p>
                     <p class="text-xs capitalize text-slate-500" x-text="user?.role"></p>
                 </div>
-                <a x-show="restaurant?.slug" :href="`/${restaurant.slug}?from=panel`" class="rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-bold transition hover:bg-slate-50">Ver menú</a>
+                <a x-show="restaurant?.slug" :href="`/${restaurant.slug}`" class="rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-bold transition hover:bg-slate-50">Ver menú</a>
                 <button type="button" @click="logout()" class="rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-bold transition hover:bg-slate-50">Cerrar sesión</button>
             </div>
         </div>
