@@ -16,6 +16,7 @@ class OrderResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'order_number' => $this->public_number,
             'customer_name' => $this->customer_name,
             'customer_phone' => $this->customer_phone,
             'status' => $this->status->value,

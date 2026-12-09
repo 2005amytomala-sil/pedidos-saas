@@ -13,6 +13,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class RestaurantDemoSeeder extends Seeder
 {
@@ -82,6 +83,10 @@ class RestaurantDemoSeeder extends Seeder
                     $products[$name] = Product::withoutGlobalScope(TenantScope::class)->updateOrCreate(
                         ['tenant_id' => $tenant->id, 'name' => $name],
                         [
+                            'category' => match ($restaurant['slug']) {
+                                'la-perla' => str_contains($name, 'Ceviche') ? 'Ceviches' : 'Platos fuertes',
+                                default => str_contains($name, 'Pizza') ? 'Pizzas' : 'Pastas',
+                            },
                             'description' => $details['description'],
                             'price' => $details['price'],
                             'available' => true,
@@ -97,6 +102,9 @@ class RestaurantDemoSeeder extends Seeder
                         'total' => '0.00',
                     ],
                 );
+                if ($order->public_number === null) {
+                    $order->update(['public_number' => Str::upper(Str::random(12))]);
+                }
 
                 // Rebuild this demo order's lines so repeated seeding stays deterministic.
                 OrderItem::withoutGlobalScope(TenantScope::class)

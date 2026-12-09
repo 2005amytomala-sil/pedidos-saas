@@ -16,6 +16,7 @@ class PublicMenuPageController extends Controller
             'slug' => $tenant->slug,
             'restaurantName' => $tenant->name,
             'colors' => RestaurantTheme::colors($tenant),
+            'fromPanel' => request()->query('from') === 'panel',
         ]);
     }
 }

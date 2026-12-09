@@ -16,21 +16,28 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-screen bg-[var(--page)] text-[var(--ink)] antialiased">
-    <div x-data="publicRestaurantMenu($el.dataset.restaurantSlug)" data-restaurant-slug="{{ $slug }}" x-init="init()">
+    <div x-data="publicRestaurantMenu($el.dataset.restaurantSlug)" data-restaurant-slug="{{ $slug }}">
         <header class="border-b border-black/5 bg-[var(--surface)]">
-            <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
-                <a href="/{{ $slug }}" class="flex items-center gap-3" aria-label="{{ $restaurantName }}, inicio">
+            <div class="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <a href="/" class="flex items-center gap-3" aria-label="Ir al inicio">
                     <span class="grid size-11 place-items-center rounded-2xl text-lg font-black text-white" style="background-color: var(--brand)" aria-hidden="true">{{ substr($restaurantName, 0, 1) }}</span>
                     <span>
                         <span class="block text-lg font-bold leading-tight">{{ $restaurantName }}</span>
                         <span class="text-xs font-medium text-slate-500">Menú y pedidos en línea</span>
                     </span>
                 </a>
-                <span class="rounded-full bg-[var(--page)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)]">Pedido directo</span>
+                <nav class="flex items-center justify-between gap-3 text-xs font-bold sm:gap-5 sm:text-sm" aria-label="Navegación">
+                    @if ($fromPanel)
+                        <a href="/panel" class="rounded-lg px-3 py-2 text-white" style="background-color: var(--brand)">← Gestión de pedidos</a>
+                    @else
+                        <a href="/" class="text-slate-600 hover:text-slate-900">Restaurantes</a>
+                        <a href="/panel/login" class="rounded-lg px-3 py-2 text-white" style="background-color: var(--brand)">Acceso del personal</a>
+                    @endif
+                </nav>
             </div>
         </header>
 
-        <main class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+        <main class="mx-auto max-w-6xl px-4 pb-28 pt-8 sm:px-6 sm:pt-12 lg:pb-12">
             <section class="mb-8 max-w-2xl sm:mb-10">
                 <p class="mb-2 text-sm font-bold uppercase tracking-[0.18em]" style="color: var(--brand)">Hecho para disfrutar</p>
                 <h1 class="text-3xl font-black tracking-tight sm:text-5xl">Pide tus favoritos</h1>
@@ -43,7 +50,7 @@
             </div>
             <div x-show="error" x-cloak class="mb-6 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-900" role="alert">
                 <p x-text="error"></p>
-                <button type="button" x-show="!products.length" @click="init()" class="mt-3 font-bold underline underline-offset-4">Volver a intentar</button>
+                <button type="button" x-show="!products.length" @click="loadMenu()" class="mt-3 font-bold underline underline-offset-4">Volver a intentar</button>
             </div>
 
             <template x-if="receipt">
@@ -67,16 +74,31 @@
                         <span class="text-sm text-slate-500" x-show="products.length" x-text="`${products.length} opciones`"></span>
                     </div>
 
+                    <div class="mb-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_14rem]">
+                        <label class="sr-only" for="menu-search">Buscar productos</label>
+                        <input id="menu-search" x-model="searchTerm" @input.debounce.300ms="refreshMenu()" type="search" class="w-full rounded-xl border border-slate-300 bg-[var(--surface)] px-4 py-3 text-sm outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15" placeholder="Buscar en el menú">
+                        <label class="sr-only" for="menu-category">Filtrar por categoría</label>
+                        <select id="menu-category" x-model="categoryFilter" @change="refreshMenu()" class="w-full rounded-xl border border-slate-300 bg-[var(--surface)] px-4 py-3 text-sm font-semibold outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15">
+                            <option value="">Todas las categorías</option>
+                            <template x-for="category in categories" :key="category">
+                                <option :value="category" x-text="category"></option>
+                            </template>
+                        </select>
+                    </div>
+
                     <div x-show="!loading && !error && products.length === 0" class="rounded-2xl border border-dashed border-slate-300 bg-[var(--surface)] p-8 text-center">
-                        <p class="font-bold">El menú estará disponible pronto.</p>
-                        <p class="mt-1 text-sm text-slate-500">Vuelve a visitarnos en un momento.</p>
+                        <p class="font-bold" x-text="searchTerm || categoryFilter ? 'No encontramos productos con esos filtros.' : 'El menú estará disponible pronto.'"></p>
+                        <p class="mt-1 text-sm text-slate-500">Prueba otra categoría o vuelve a visitarnos pronto.</p>
                     </div>
                     <div class="grid gap-4 sm:grid-cols-2">
                         <template x-for="product in products" :key="product.id">
                             <article class="flex min-h-48 flex-col rounded-2xl bg-[var(--surface)] p-5 shadow-sm ring-1 ring-black/5 transition hover:-translate-y-0.5 hover:shadow-md">
                                 <div class="mb-4 flex items-start justify-between gap-3">
                                     <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--page)] text-xl" aria-hidden="true">🍽</span>
-                                    <span class="rounded-full px-3 py-1 text-sm font-extrabold" style="background-color: var(--page); color: var(--brand)" x-text="money(Number(product.price))"></span>
+                                    <div class="flex flex-wrap justify-end gap-2">
+                                        <span class="rounded-full bg-[var(--page)] px-2.5 py-1 text-xs font-bold" style="color: var(--brand)" x-text="product.category"></span>
+                                        <span class="rounded-full px-3 py-1 text-sm font-extrabold" style="background-color: var(--page); color: var(--brand)" x-text="money(Number(product.price))"></span>
+                                    </div>
                                 </div>
                                 <h3 class="text-lg font-bold leading-snug" x-text="product.name"></h3>
                                 <p class="mt-1 flex-1 text-sm leading-6 text-slate-600" x-text="product.description || 'Una opción deliciosa preparada al momento.'"></p>
@@ -88,12 +110,21 @@
                             </article>
                         </template>
                     </div>
+                    <div x-show="hasMore && !loading" class="mt-5 text-center">
+                        <button type="button" @click="loadMenu({ append: true })" :disabled="loadingMore" class="rounded-xl border border-slate-300 bg-[var(--surface)] px-5 py-3 text-sm font-bold transition hover:border-[var(--brand)] disabled:opacity-60">
+                            <span x-text="loadingMore ? 'Cargando…' : 'Cargar más productos'"></span>
+                        </button>
+                    </div>
                 </section>
 
-                <aside class="rounded-3xl bg-[var(--surface)] p-5 shadow-md shadow-slate-900/5 ring-1 ring-black/5 sm:p-6 lg:sticky lg:top-6" aria-labelledby="cart-title">
+                <div x-show="cartOpen && !isDesktop" x-cloak @click="cartOpen = false" class="fixed inset-0 z-40 bg-slate-950/45 lg:hidden" aria-hidden="true"></div>
+                <aside x-show="cartOpen || isDesktop" x-cloak class="fixed inset-x-0 bottom-0 z-50 max-h-[88vh] overflow-y-auto rounded-t-3xl bg-[var(--surface)] p-5 shadow-2xl ring-1 ring-black/5 sm:p-6 lg:sticky lg:inset-x-auto lg:bottom-auto lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:rounded-3xl lg:shadow-md" aria-labelledby="cart-title">
                     <div class="flex items-center justify-between">
                         <h2 id="cart-title" class="text-xl font-extrabold">Tu carrito</h2>
-                        <span class="rounded-full px-2.5 py-1 text-xs font-bold text-white" style="background-color: var(--brand)" x-text="cartItems.reduce((sum, item) => sum + item.quantity, 0)"></span>
+                        <div class="flex items-center gap-3">
+                            <span class="rounded-full px-2.5 py-1 text-xs font-bold text-white" style="background-color: var(--brand)" x-text="cartCount"></span>
+                            <button type="button" @click="cartOpen = false" class="grid size-9 place-items-center rounded-lg bg-slate-100 font-bold lg:hidden" aria-label="Cerrar carrito">×</button>
+                        </div>
                     </div>
 
                     <div x-show="cartItems.length === 0" class="my-6 rounded-2xl bg-[var(--page)] px-4 py-6 text-center">
@@ -140,6 +171,11 @@
                 </aside>
             </div>
         </main>
+
+        <button type="button" x-show="!isDesktop && !cartOpen && !receipt" x-cloak @click="cartOpen = true" class="fixed inset-x-4 bottom-4 z-30 flex items-center justify-between rounded-2xl px-5 py-4 font-bold text-white shadow-xl lg:hidden" style="background-color: var(--brand)">
+            <span x-text="`Ver carrito · ${cartCount} productos`"></span>
+            <span x-text="money(estimatedTotal)"></span>
+        </button>
 
         <footer class="mx-auto max-w-6xl px-4 pb-8 text-center text-xs text-slate-500 sm:px-6">
             © {{ date('Y') }} {{ $restaurantName }} · Pedido en línea

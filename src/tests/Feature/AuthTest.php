@@ -83,6 +83,7 @@ class AuthTest extends TestCase
             ->assertJsonPath('role', 'admin')
             ->assertJsonPath('restaurant.name', $this->tenant->name)
             ->assertJsonPath('restaurant.slug', $this->tenant->slug)
+            ->assertJsonPath('restaurant.colors.primary', '#0B2A4A')
             ->assertJsonMissingPath('user.password');
     }
 

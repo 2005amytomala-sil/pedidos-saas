@@ -60,3 +60,22 @@
 - [x] Crear pagina Blade responsive con productos, carrito, formulario, carga, errores y confirmacion.
 - [x] Verificar 404, validaciones, aislamiento, historial opcional, limite de solicitudes y compilacion con la base de pruebas.
 - [x] Actualizar README con endpoints, Docker/Vite y ejemplo PowerShell.
+
+## Paso 7B: login y panel del personal
+
+- [x] Crear login JWT en /panel/login; guardar el token en sessionStorage, atender vencimiento y permitir logout.
+- [x] Cargar identidad, restaurante y colores desde /api/auth/me; no seleccionar tenant desde la URL.
+- [x] Crear lista de pedidos con filtro, paginacion, refresco cada 15 segundos, numero publico, detalle e historial.
+- [x] Mostrar solo transiciones validas y limitar cancelacion a admin con confirmacion.
+- [x] Crear herramientas de productos para admin; mantener respuestas 403 de API para empleado.
+- [x] Mostrar los datos con x-text, estados de carga/error/vacio y diseno responsive.
+- [x] Verificar con pedidos_saas_test, compilar Vite y actualizar README.
+
+## Correcciones y mejoras visuales del frontend
+
+- [x] Definir color neutro para el login y mantener visible el formulario mientras se valida la sesion.
+- [x] Evitar inicializacion Alpine duplicada; agregar portada de restaurantes y enlaces entre menu, login y panel.
+- [x] Agregar categoria a productos con migracion, seeder, validacion y edicion desde el panel.
+- [x] Filtrar y buscar productos en la API publica con paginacion; preservar el carrito al filtrar o cargar mas.
+- [x] Fijar carrito en escritorio y ofrecer boton flotante con total y cantidad en celular.
+- [x] Revisar estados, navegacion responsive, pruebas de base separada y compilacion Vite.

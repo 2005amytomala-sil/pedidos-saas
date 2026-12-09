@@ -12,10 +12,10 @@ class PublicMenuTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
-    private function restaurant(string $slug = 'la-perla'): Tenant
+    private function restaurant(string $slug = 'la-perla', string $name = 'La Perla'): Tenant
     {
         return Tenant::create([
-            'name' => 'La Perla',
+            'name' => $name,
             'slug' => $slug,
             'primary_color' => '#0B2A4A',
             'background_color' => '#F2F6FA',
@@ -24,11 +24,12 @@ class PublicMenuTest extends TestCase
         ]);
     }
 
-    private function product(Tenant $tenant, string $name, bool $available = true): Product
+    private function product(Tenant $tenant, string $name, bool $available = true, string $category = 'Otros'): Product
     {
         return Product::withoutGlobalScope(TenantScope::class)->create([
             'tenant_id' => $tenant->id,
             'name' => $name,
+            'category' => $category,
             'description' => 'Descripción de prueba',
             'price' => '6.25',
             'available' => $available,
@@ -45,9 +46,32 @@ class PublicMenuTest extends TestCase
             ->assertOk()
             ->assertJsonPath('restaurant.name', 'La Perla')
             ->assertJsonPath('restaurant.colors.primary', '#0B2A4A')
+            ->assertJsonPath('categories.0', 'Otros')
             ->assertJsonCount(1, 'products')
             ->assertJsonPath('products.0.id', $available->id)
             ->assertJsonMissingPath('products.0.tenant_id');
+    }
+
+    public function test_public_menu_filters_by_category_and_search_and_paginates(): void
+    {
+        $tenant = $this->restaurant();
+        $first = $this->product($tenant, 'Ceviche mixto', true, 'Ceviches');
+        $this->product($tenant, 'Ceviche de pescado', true, 'Ceviches');
+        $this->product($tenant, 'Arroz marinero', true, 'Platos fuertes');
+
+        $this->getJson('/api/public/restaurants/la-perla/menu?category=Ceviches&search=mixto&per_page=1')
+            ->assertOk()
+            ->assertJsonPath('categories.0', 'Ceviches')
+            ->assertJsonCount(1, 'products')
+            ->assertJsonPath('products.0.id', $first->id)
+            ->assertJsonPath('products.0.category', 'Ceviches')
+            ->assertJsonPath('pagination.has_more', false);
+
+        $this->getJson('/api/public/restaurants/la-perla/menu?per_page=2')
+            ->assertOk()
+            ->assertJsonCount(2, 'products')
+            ->assertJsonPath('pagination.has_more', true)
+            ->assertJsonPath('pagination.last_page', 2);
     }
 
     public function test_guest_order_uses_slug_tenant_and_server_prices_without_exposing_order_data(): void
@@ -131,5 +155,18 @@ class PublicMenuTest extends TestCase
             ->assertViewIs('public.menu')
             ->assertSee('La Perla')
             ->assertSee('--brand: #0B2A4A', false);
+    }
+
+    public function test_home_page_lists_restaurants_and_personnel_login(): void
+    {
+        $this->withoutVite();
+        $this->restaurant();
+        $this->restaurant('don-mario', 'Don Mario');
+
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('La Perla')
+            ->assertSee('Don Mario')
+            ->assertSee('/panel/login', false);
     }
 }

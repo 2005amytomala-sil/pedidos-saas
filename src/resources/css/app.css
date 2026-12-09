@@ -5,6 +5,13 @@
 @source '../**/*.blade.php';
 @source '../**/*.js';
 
+:root {
+    --brand: #475569;
+    --page: #F1F5F9;
+    --surface: #FFFFFF;
+    --ink: #0F172A;
+}
+
 [x-cloak] {
     display: none !important;
 }

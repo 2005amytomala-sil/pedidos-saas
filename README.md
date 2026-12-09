@@ -51,9 +51,9 @@ Los roles se leen del usuario actual en la base: admin y empleado pueden
 consultar productos; solo admin puede crearlos.
 
 - `GET /api/products` y `GET /api/products/{id}`: admin y empleado.
-- `POST /api/products`: solo admin. Acepta `name`, `description`, `price` y
-  `available`; `tenant_id` enviado por el cliente se ignora y se asigna desde
-  el contexto autenticado.
+- `POST /api/products`: solo admin. Acepta `name`, `category`, `description`,
+  `price` y `available`; `tenant_id` enviado por el cliente se ignora y se
+  asigna desde el contexto autenticado.
 
 ## Productos y pedidos (paso 6)
 
@@ -118,8 +118,8 @@ marino y fondo claro a La Perla, y naranja y fondo cálido a Don Mario. La vista
 Blade compartida usa esos valores como variables CSS. El texto oscuro conserva
 contraste sobre los fondos, y los botones blancos sobre ambos colores principales.
 
-- `GET /api/public/restaurants/{slug}/menu`: devuelve nombre, colores y solo
-  productos disponibles.
+- `GET /api/public/restaurants/{slug}/menu`: devuelve nombre, colores, categorías
+  y productos disponibles. Admite `category`, `search`, `page` y `per_page`.
 - `POST /api/public/restaurants/{slug}/orders`: acepta nombre, teléfono e items.
   No requiere cuenta; el slug fija el restaurante. El precio y el total se
   recalculan en el servidor y la respuesta solo incluye un número de pedido
@@ -128,6 +128,8 @@ contraste sobre los fondos, y los botones blancos sobre ambos colores principale
 - `GET /{slug}`: página del menú y carrito. Un restaurante inexistente devuelve
   404. Los menús tienen límite de 60 solicitudes por minuto y la creación de
   pedidos, 8 por minuto por dirección IP.
+- `GET /`: muestra los restaurantes y un enlace al acceso del personal. Cada
+  menú también enlaza a esta página y al login.
 
 Ejemplo PowerShell para consultar el menú y enviar un pedido de invitado:
 
@@ -148,3 +150,34 @@ $receipt.order_number
 
 Los importes del carrito son estimados para orientar al cliente; el backend
 vuelve a consultar los productos del restaurante y determina el total final.
+
+## Panel del personal (paso 7B)
+
+Abre `http://localhost:8000/panel/login` e inicia sesion con el correo y la
+contrasena de demostracion documentados arriba. El token JWT y su vencimiento
+se guardan en `sessionStorage` de esa pestana. Al vencer, ser rechazado por la
+API o cerrar sesion, el panel regresa al login. No se guarda un tenant en la
+URL: el panel obtiene usuario, restaurante, rol y tema desde `GET /api/auth/me`.
+
+- Admin y empleado ven pedidos. La lista permite filtrar por estado, paginar y
+  se actualiza cada 15 segundos. El detalle muestra el numero aleatorio de
+  confirmacion del cliente, lineas, total e historial; los pedidos de cliente
+  muestran el actor como "Cliente sin cuenta".
+- Los botones de estado siguen las transiciones permitidas por la API. Cancelar
+  solo aparece para admin y pide confirmacion antes de enviar la solicitud.
+- Solo admin ve la seccion Productos, donde puede listar, crear, editar y
+  activar o pausar productos y asignar su categoria. La API conserva las
+  respuestas 403 para escrituras no autorizadas.
+- El panel toma los colores del restaurante autenticado. Empleado y admin
+  comparten la vista; las opciones administrativas se muestran segun el rol
+  devuelto por la API. Los datos se insertan como texto, no como HTML.
+
+El frontend usa el servicio `vite` de Docker en `http://localhost:5173`; no hace
+falta instalar Node en Windows. Las pruebas del panel se ejecutan con
+`docker compose exec app php artisan test` y usan `pedidos_saas_test`.
+
+El login usa un tema gris neutro hasta validar la cuenta. El menu ofrece filtros
+por categoria, busqueda y el boton “Cargar mas”; los productos ya agregados
+permanecen en el carrito al cambiar filtros. En pantallas grandes el carrito
+queda fijo al desplazarse; en celular se abre desde el boton inferior con cantidad
+y total estimado.

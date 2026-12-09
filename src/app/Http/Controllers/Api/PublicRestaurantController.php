@@ -16,18 +16,47 @@ class PublicRestaurantController extends Controller
 {
     public function menu(Request $request): JsonResponse
     {
+        $filters = $request->validate([
+            'category' => ['sometimes', 'string', 'max:100'],
+            'search' => ['sometimes', 'string', 'max:100'],
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:50'],
+        ]);
+
         /** @var Tenant $tenant */
         $tenant = $request->attributes->get(ResolvePublicRestaurant::ATTRIBUTE);
+        $available = Product::query()->where('available', true);
+        $categories = (clone $available)->whereNotNull('category')->distinct()->orderBy('category')->pluck('category')->values();
+        $query = clone $available;
+
+        if (! empty($filters['category'])) {
+            $query->where('category', $filters['category']);
+        }
+        if (! empty($filters['search'])) {
+            $term = '%'.$filters['search'].'%';
+            $query->where(function ($builder) use ($term): void {
+                $builder->where('name', 'ILIKE', $term)
+                    ->orWhere('description', 'ILIKE', $term)
+                    ->orWhere('category', 'ILIKE', $term);
+            });
+        }
+        $page = $query->orderBy('id')->paginate((int) ($filters['per_page'] ?? 12));
 
         return response()->json([
             'restaurant' => [
                 'name' => $tenant->name,
                 'colors' => RestaurantTheme::colors($tenant),
             ],
-            'products' => Product::query()
-                ->where('available', true)
-                ->orderBy('id')
-                ->get(['id', 'name', 'description', 'price']),
+            'categories' => $categories,
+            'products' => collect($page->items())->map(fn (Product $product): array => $product->only([
+                'id', 'name', 'category', 'description', 'price',
+            ]))->values(),
+            'pagination' => [
+                'current_page' => $page->currentPage(),
+                'last_page' => $page->lastPage(),
+                'has_more' => $page->hasMorePages(),
+                'total' => $page->total(),
+            ],
         ]);
     }
 

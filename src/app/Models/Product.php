@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['tenant_id', 'name', 'description', 'price', 'available'])]
+#[Fillable(['tenant_id', 'name', 'category', 'description', 'price', 'available'])]
 class Product extends Model
 {
     use HasTenantScope;

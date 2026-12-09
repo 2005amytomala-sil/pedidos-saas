@@ -24,6 +24,7 @@ class StoreProductRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
+            'category' => ['required', 'string', 'max:100'],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'price' => ['required', 'numeric', 'gt:0'],
             'available' => ['sometimes', 'boolean'],

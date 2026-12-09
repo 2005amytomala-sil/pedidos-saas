@@ -77,7 +77,7 @@ class ProductIsolationTest extends TestCase
         $this->withToken(auth('api')->login($restaurant['user']))
             ->postJson('/api/products', ['name' => 'Precio inválido', 'price' => 0])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['price']);
+            ->assertJsonValidationErrors(['price', 'category']);
 
         $this->assertDatabaseMissing('products', ['name' => 'Precio inválido']);
     }
@@ -90,12 +90,14 @@ class ProductIsolationTest extends TestCase
         $this->withToken(auth('api')->login($restaurantA['user']))
             ->postJson('/api/products', [
                 'name' => 'Producto de La Perla',
+                'category' => 'Entradas',
                 'description' => 'Descripción de prueba',
                 'price' => 7.50,
                 'tenant_id' => $restaurantB['tenant']->id,
             ])
             ->assertCreated()
-            ->assertJsonPath('data.name', 'Producto de La Perla');
+            ->assertJsonPath('data.name', 'Producto de La Perla')
+            ->assertJsonPath('data.category', 'Entradas');
 
         $this->assertDatabaseHas('products', [
             'name' => 'Producto de La Perla',
@@ -134,7 +136,7 @@ class ProductIsolationTest extends TestCase
         Auth::forgetGuards();
 
         $this->withToken($token)
-            ->postJson('/api/products', ['name' => 'Producto actualizado', 'price' => 8.25])
+            ->postJson('/api/products', ['name' => 'Producto actualizado', 'category' => 'Entradas', 'price' => 8.25])
             ->assertCreated();
 
         $this->assertDatabaseHas('products', [
