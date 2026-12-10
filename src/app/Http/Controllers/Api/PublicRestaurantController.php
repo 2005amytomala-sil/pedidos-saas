@@ -2,13 +2,14 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Actions\Orders\CreateOrder;
+use App\Actions\Orders\CreateIdempotentOrder;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\ResolvePublicRestaurant;
 use App\Http\Requests\StoreOrderRequest;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Tenant;
+use App\Support\ProductImage;
 use App\Support\RestaurantTheme;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,7 +52,10 @@ class PublicRestaurantController extends Controller
             'categories' => $categories,
             'products' => collect($page->items())->map(fn (Product $product): array => $product->only([
                 'id', 'name', 'category', 'description', 'price',
-            ]) + ['stock_status' => $this->stockStatus($product->stock)])->values(),
+            ]) + [
+                'image_url' => ProductImage::url($product->name),
+                'stock_status' => $this->stockStatus($product->stock),
+            ])->values(),
             'pagination' => [
                 'current_page' => $page->currentPage(),
                 'last_page' => $page->lastPage(),
@@ -61,16 +65,28 @@ class PublicRestaurantController extends Controller
         ]);
     }
 
-    public function store(StoreOrderRequest $request, CreateOrder $createOrder): JsonResponse
+    public function store(StoreOrderRequest $request, CreateIdempotentOrder $createOrder): JsonResponse
     {
-        $order = $createOrder->handle($request->validated(), null);
+        /** @var Tenant $tenant */
+        $tenant = $request->attributes->get(ResolvePublicRestaurant::ATTRIBUTE);
+        $result = $createOrder->handle(
+            (int) $tenant->id,
+            $request->header('Idempotency-Key'),
+            $request->validated(),
+            null,
+            'orders.store.public',
+            fn ($order): array => ['body' => [
+                'message' => 'Tu pedido fue recibido.',
+                'order_number' => $order->public_number,
+                'payment_method' => $order->payment_method->value,
+                'payment_status' => $order->payment_status->value,
+            ]],
+        );
 
-        return response()->json([
-            'message' => 'Tu pedido fue recibido.',
-            'order_number' => $order->public_number,
-            'payment_method' => $order->payment_method->value,
-            'payment_status' => $order->payment_status->value,
-        ], 201);
+        return response()->json($result['body'], $result['status'], $result['replayed'] ? [
+            'Idempotent-Replayed' => 'true',
+            'Idempotent-Replay' => 'true', // Compatibilidad con clientes de la implementación inicial.
+        ] : []);
     }
 
     public function availability(Request $request): JsonResponse

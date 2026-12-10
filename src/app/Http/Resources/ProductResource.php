@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\ProductImage;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -22,6 +23,7 @@ class ProductResource extends JsonResource
             'price' => $this->price,
             'available' => $this->available,
             'stock' => $this->stock,
+            'image_url' => ProductImage::url($this->name),
         ];
     }
 }

@@ -24,10 +24,15 @@ class TransitionOrderStatus
             $order = Order::query()->lockForUpdate()->findOrFail($boundOrder->id);
             $from = $order->status;
 
+            if ($target === OrderStatus::Cancelado && $actor->role !== UserRole::Admin) {
+                throw new AccessDeniedHttpException;
+            }
+
+            if ($from === $target) {
+                return $order->load(['items.product', 'statusHistory.changedBy', 'paymentConfirmedBy']);
+            }
+
             if ($target === OrderStatus::Cancelado) {
-                if ($actor->role !== UserRole::Admin) {
-                    throw new AccessDeniedHttpException;
-                }
                 if (! in_array($from, [OrderStatus::Recibido, OrderStatus::Confirmado], true)) {
                     throw new ConflictHttpException('No se puede cancelar el pedido en este estado.');
                 }

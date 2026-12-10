@@ -24,6 +24,7 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
     loading: true,
     loadingMore: false,
     sending: false,
+    pendingIdempotencyKey: null,
     error: '',
     receipt: null,
     staffMode: false,
@@ -169,10 +170,15 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
         if (this.cartItems.length === 0 || this.sending || this.checkingAnyStock) return;
         this.sending = true;
         this.error = '';
+        this.pendingIdempotencyKey ??= crypto.randomUUID();
         try {
             const response = await fetch(`/api/public/restaurants/${encodeURIComponent(this.slug)}/orders`, {
                 method: 'POST',
-                headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'Idempotency-Key': this.pendingIdempotencyKey,
+                },
                 body: JSON.stringify({
                     customer_name: this.customerName,
                     customer_phone: this.customerPhone,
@@ -192,6 +198,7 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
                 throw new Error(payload.message || 'No pudimos enviar tu pedido. Intentalo de nuevo.');
             }
             this.receipt = payload.order_number;
+            this.pendingIdempotencyKey = null;
             this.receiptPaymentMethod = payload.payment_method;
             this.receiptPaymentStatus = payload.payment_status;
             this.trackingError = '';

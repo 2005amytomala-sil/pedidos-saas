@@ -66,5 +66,16 @@ Route::middleware(['auth:api', ResolveTenant::class])->group(function () {
         Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
         Route::patch('/orders/{order}/status', [OrderController::class, 'updateStatus'])->name('orders.status');
         Route::post('/orders/{order}/payment', [OrderController::class, 'registerPayment'])->name('orders.payment');
+
+        Route::apiResource('pedidos', OrderController::class)
+            ->only(['index', 'store', 'show'])
+            ->parameters(['pedidos' => 'order'])
+            ->names([
+                'index' => 'pedidos.index',
+                'store' => 'pedidos.store',
+                'show' => 'pedidos.show',
+            ]);
+        Route::put('/pedidos/{order}/estado', [OrderController::class, 'updateStatus'])->name('pedidos.estado');
+        Route::post('/pedidos/{order}/pago', [OrderController::class, 'registerPayment'])->name('pedidos.pago');
     });
 });

@@ -15,7 +15,7 @@
     </header>
 
     <main class="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-16">
-        <div class="mb-8 max-w-2xl">
+        <div class="mx-auto mb-8 max-w-2xl text-center">
             <p class="text-sm font-bold uppercase tracking-[0.18em] text-slate-500">Comida de tus restaurantes favoritos</p>
             <h1 class="mt-2 text-3xl font-black tracking-tight sm:text-5xl">¿Qué se te antoja hoy?</h1>
             <p class="mt-3 text-base leading-7 text-slate-600">Elige un restaurante para ver su menú y hacer un pedido.</p>
@@ -26,9 +26,9 @@
                 <p class="font-bold">No hay restaurantes disponibles todavía.</p>
             </div>
         @else
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div class="flex flex-wrap justify-center gap-4">
                 @foreach ($restaurants as $restaurant)
-                    <a href="/{{ $restaurant->slug }}" class="group overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg" style="--brand: {{ $themes[$restaurant->slug]['primary'] }}">
+                    <a href="/{{ $restaurant->slug }}" class="group w-full max-w-sm overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg sm:w-[calc(50%-0.5rem)] lg:w-[calc(33.333%-0.75rem)]" style="--brand: {{ $themes[$restaurant->slug]['primary'] }}">
                         <div class="relative h-52 overflow-hidden">
                             <img src="/images/restaurants/{{ $restaurant->slug }}.jpg" alt="Platillos de {{ $restaurant->name }}" class="size-full object-cover transition duration-500 group-hover:scale-105" loading="lazy">
                             <div class="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/10 to-transparent"></div>

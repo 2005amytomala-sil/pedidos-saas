@@ -9,6 +9,13 @@ use Illuminate\Validation\Rule;
 
 class UpdateOrderStatusRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        if (! $this->has('status') && $this->has('estado')) {
+            $this->merge(['status' => $this->input('estado')]);
+        }
+    }
+
     /**
      * Determine if the user is authorized to make this request.
      */

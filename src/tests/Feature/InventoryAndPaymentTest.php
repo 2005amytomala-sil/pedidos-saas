@@ -162,9 +162,10 @@ class InventoryAndPaymentTest extends TestCase
             'stock_resultante' => 5,
         ]);
 
-        $this->patchJson("/api/orders/$id/status", ['status' => 'cancelado'])->assertStatus(409);
+        $this->patchJson("/api/orders/$id/status", ['status' => 'cancelado'])->assertOk();
         $this->assertSame(5, $product->refresh()->stock);
         $this->assertSame(1, StockMovement::withoutGlobalScope(TenantScope::class)->where('order_id', $id)->where('tipo', 'cancelacion')->count());
+        $this->assertDatabaseCount('order_status_histories', 2);
     }
 
     public function test_admin_stock_creation_and_adjustments_are_logged_and_employee_is_forbidden(): void

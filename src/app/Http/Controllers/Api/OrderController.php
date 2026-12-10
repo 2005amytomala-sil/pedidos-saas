@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Actions\Orders\CreateOrder;
+use App\Actions\Orders\CreateIdempotentOrder;
 use App\Actions\Orders\RecordOrderPayment;
 use App\Actions\Orders\TransitionOrderStatus;
 use App\Enums\OrderStatus;
@@ -33,11 +33,22 @@ class OrderController extends Controller
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StoreOrderRequest $request, CreateOrder $createOrder)
+    public function store(StoreOrderRequest $request, CreateIdempotentOrder $createOrder)
     {
-        $order = $createOrder->handle($request->validated(), $request->user());
+        $tenantId = (int) $request->user()->tenant_id;
+        $result = $createOrder->handle(
+            $tenantId,
+            $request->header('Idempotency-Key'),
+            $request->validated(),
+            $request->user(),
+            'orders.store.authenticated',
+            fn ($order): array => ['body' => OrderResource::make($order)->response()->getData(true)],
+        );
 
-        return OrderResource::make($order)->response()->setStatusCode(201);
+        return response()->json($result['body'], $result['status'], $result['replayed'] ? [
+            'Idempotent-Replayed' => 'true',
+            'Idempotent-Replay' => 'true', // Compatibilidad con clientes de la implementación inicial.
+        ] : []);
     }
 
     /**

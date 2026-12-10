@@ -42,7 +42,15 @@ class RestaurantThemeRenderingTest extends TestCase
         $this->get('/panel/login?restaurant=don-mario')
             ->assertOk()
             ->assertSee('--brand: #C2410C', false)
-            ->assertSee('background-color: var(--brand)', false);
+            ->assertSee('background-color: var(--brand)', false)
+            ->assertSee('Volver a restaurantes')
+            ->assertDontSee('Volver al menú de')
+            ->assertDontSee('href="/don-mario"', false);
+
+        $this->get('/panel/login')
+            ->assertOk()
+            ->assertSee('Volver a restaurantes')
+            ->assertDontSee('Volver al menú de');
 
         $this->withCookie('restaurant_theme', 'don-mario')
             ->get('/panel')
