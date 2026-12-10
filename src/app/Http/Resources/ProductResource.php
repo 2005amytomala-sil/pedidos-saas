@@ -21,6 +21,7 @@ class ProductResource extends JsonResource
             'description' => $this->description,
             'price' => $this->price,
             'available' => $this->available,
+            'stock' => $this->stock,
         ];
     }
 }

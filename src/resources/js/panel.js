@@ -124,6 +124,8 @@ Alpine.data('staffPanel', () => ({
     productsError: '',
     productFormOpen: false,
     productSaving: false,
+    paymentSaving: false,
+    paymentReference: '',
     editingProductId: null,
     productForm: { name: '', category: '', description: '', price: '', available: true },
     refreshTimer: null,
@@ -172,6 +174,14 @@ Alpine.data('staffPanel', () => ({
         })[status] || status;
     },
 
+    paymentMethodLabel(method) {
+        return method === 'transferencia' ? 'Transferencia' : 'Efectivo';
+    },
+
+    paymentStatusLabel(status) {
+        return ({ pendiente: 'Pendiente', pagado: 'Pagado', reembolsado: 'Reembolsado' })[status] || status;
+    },
+
     async loadOrders({ quiet = false } = {}) {
         const requestSequence = ++this.orderRequestSequence;
         this.ordersError = '';
@@ -207,6 +217,7 @@ Alpine.data('staffPanel', () => ({
 
     async openOrder(id) {
         this.selectedOrder = null;
+        this.paymentReference = '';
         this.detailLoading = true;
         this.detailError = '';
         try {
@@ -246,6 +257,25 @@ Alpine.data('staffPanel', () => ({
         }
     },
 
+    async registerPayment() {
+        if (!this.selectedOrder || this.paymentSaving) return;
+        this.paymentSaving = true;
+        this.detailError = '';
+        try {
+            await apiRequest(`/api/orders/${this.selectedOrder.id}/payment`, {
+                method: 'POST',
+                body: JSON.stringify({ reference: this.paymentReference.trim() || null }),
+            });
+            this.paymentReference = '';
+            await this.openOrder(this.selectedOrder.id);
+            await this.loadOrders({ quiet: true });
+        } catch (error) {
+            this.detailError = error.message;
+        } finally {
+            this.paymentSaving = false;
+        }
+    },
+
     async loadProducts() {
         if (!this.isAdmin) return;
         this.activeTab = 'products';
@@ -264,8 +294,8 @@ Alpine.data('staffPanel', () => ({
     resetProductForm(product = null) {
         this.editingProductId = product?.id || null;
         this.productForm = product
-            ? { name: product.name, category: product.category || '', description: product.description || '', price: product.price, available: product.available }
-            : { name: '', category: '', description: '', price: '', available: true };
+            ? { name: product.name, category: product.category || '', description: product.description || '', price: product.price, available: product.available, stock: product.stock ?? '' }
+            : { name: '', category: '', description: '', price: '', available: true, stock: '' };
         this.productFormOpen = true;
         this.productsError = '';
     },
@@ -280,6 +310,7 @@ Alpine.data('staffPanel', () => ({
             description: this.productForm.description || null,
             price: Number(this.productForm.price),
             available: Boolean(this.productForm.available),
+            stock: this.productForm.stock === '' ? null : Number(this.productForm.stock),
         };
         try {
             const path = this.editingProductId ? `/api/products/${this.editingProductId}` : '/api/products';

@@ -87,3 +87,15 @@
 - [x] Filtrar y buscar productos en la API publica con paginacion; preservar el carrito al filtrar o cargar mas.
 - [x] Fijar carrito en escritorio y ofrecer boton flotante con total y cantidad en celular.
 - [x] Revisar estados, navegacion responsive, pruebas de base separada y compilacion Vite.
+
+## Paso 8B-1: inventario y pago simulado
+
+- [x] Migracion versionada: stock nullable/no negativo, movimientos con claves compuestas por tenant y pago con backfill. Rollback/reaplicacion y backfill de entregado/recibido verificados en pedidos_saas_test.
+- [x] Creacion autenticada y publica: productos bloqueados por id, lineas repetidas agrupadas, descuento atomico, 409 sin pedido parcial y auditoria de venta.
+- [x] Cancelacion admin: reposicion una sola vez, movimiento de cancelacion y reembolso atomico cuando ya estaba pagado.
+- [x] Admin crea/ajusta stock con historial; empleado recibe 403 al intentar modificarlo.
+- [x] Metodo de pago obligatorio, pendiente inicial, confirmacion repetible sin cambios, 409 en cancelados y reglas de transferencia/efectivo.
+- [x] Panel/menu implementados para stock y pago; API no entrega conteo exacto salvo 409 de compra insuficiente, seguimiento publico no incluye datos privados. Vite compila.
+- [x] Seeder ejecutado dos veces en pedidos_saas_test; conteos iguales: 2 tenants, 8 productos, 2 pedidos y 4 movimientos.
+- [x] Suite completa y build Vite aprobados. La concurrencia simultanea no se ejecutó; se implementaron bloqueos de filas por id ascendente.
+- [ ] Verificacion visual en navegador pendiente; pruebas feature cubren el HTML/API y Vite compila.

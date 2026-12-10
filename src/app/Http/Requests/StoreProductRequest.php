@@ -28,6 +28,7 @@ class StoreProductRequest extends FormRequest
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'price' => ['required', 'numeric', 'gt:0'],
             'available' => ['sometimes', 'boolean'],
+            'stock' => ['sometimes', 'nullable', 'integer', 'min:0'],
         ];
     }
 }

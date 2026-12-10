@@ -21,6 +21,11 @@ class OrderResource extends JsonResource
             'customer_phone' => $this->customer_phone,
             'status' => $this->status->value,
             'total' => $this->total,
+            'payment_method' => $this->payment_method->value,
+            'payment_status' => $this->payment_status->value,
+            'paid_at' => $this->paid_at?->toIso8601String(),
+            'payment_reference' => $this->payment_reference,
+            'payment_confirmed_by' => $this->whenLoaded('paymentConfirmedBy', fn () => $this->paymentConfirmedBy?->only(['id', 'name'])),
             'items' => $this->whenLoaded('items', fn () => $this->items->map(fn ($item) => [
                 'id' => $item->id, 'product_id' => $item->product_id, 'product_name' => $item->product?->name,
                 'quantity' => $item->quantity, 'unit_price' => $item->unit_price,

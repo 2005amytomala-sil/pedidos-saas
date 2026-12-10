@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['tenant_id', 'name', 'category', 'description', 'price', 'available'])]
+#[Fillable(['tenant_id', 'name', 'category', 'description', 'price', 'available', 'stock'])]
 class Product extends Model
 {
     use HasTenantScope;
@@ -18,6 +18,7 @@ class Product extends Model
         return [
             'price' => 'decimal:2',
             'available' => 'boolean',
+            'stock' => 'integer',
         ];
     }
 
@@ -29,5 +30,10 @@ class Product extends Model
     public function orderItems(): HasMany
     {
         return $this->hasMany(OrderItem::class);
+    }
+
+    public function stockMovements(): HasMany
+    {
+        return $this->hasMany(StockMovement::class);
     }
 }

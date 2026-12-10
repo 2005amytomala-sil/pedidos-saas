@@ -6,6 +6,7 @@ use App\Actions\Orders\CreateOrder;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\ResolvePublicRestaurant;
 use App\Http\Requests\StoreOrderRequest;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\Tenant;
 use App\Support\RestaurantTheme;
@@ -50,7 +51,7 @@ class PublicRestaurantController extends Controller
             'categories' => $categories,
             'products' => collect($page->items())->map(fn (Product $product): array => $product->only([
                 'id', 'name', 'category', 'description', 'price',
-            ]))->values(),
+            ]) + ['stock_status' => $this->stockStatus($product->stock)])->values(),
             'pagination' => [
                 'current_page' => $page->currentPage(),
                 'last_page' => $page->lastPage(),
@@ -67,6 +68,46 @@ class PublicRestaurantController extends Controller
         return response()->json([
             'message' => 'Tu pedido fue recibido.',
             'order_number' => $order->public_number,
+            'payment_method' => $order->payment_method->value,
+            'payment_status' => $order->payment_status->value,
         ], 201);
+    }
+
+    public function availability(Request $request): JsonResponse
+    {
+        $input = $request->validate([
+            'product_id' => ['required', 'integer', 'min:1'],
+            'quantity' => ['required', 'integer', 'min:1', 'max:1000'],
+        ]);
+        $product = Product::query()->where('available', true)->findOrFail($input['product_id']);
+        $canOrder = $product->stock === null || $product->stock >= $input['quantity'];
+
+        return response()->json([
+            'can_order' => $canOrder,
+            'message' => $canOrder ? null : 'No hay unidades suficientes para esa cantidad.',
+            'stock_status' => $this->stockStatus($product->stock),
+        ], $canOrder ? 200 : 409);
+    }
+
+    public function track(string $slug, string $orderNumber): JsonResponse
+    {
+        $order = Order::query()->where('public_number', $orderNumber)->firstOrFail();
+
+        return response()->json([
+            'order_number' => $order->public_number,
+            'status' => $order->status->value,
+            'payment_method' => $order->payment_method->value,
+            'payment_status' => $order->payment_status->value,
+            'paid_at' => $order->paid_at?->toIso8601String(),
+        ]);
+    }
+
+    private function stockStatus(?int $stock): string
+    {
+        return match (true) {
+            $stock === 0 => 'agotado',
+            $stock !== null && $stock <= 5 => 'ultimas_unidades',
+            default => 'disponible',
+        };
     }
 }

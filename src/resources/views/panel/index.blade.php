@@ -82,6 +82,7 @@
                                                 <span class="rounded-full bg-[var(--page)] px-2.5 py-1 text-xs font-bold" style="color: var(--brand)" x-text="statusLabel(order.status)"></span>
                                             </span>
                                             <span class="mt-1 block truncate text-sm text-slate-600" x-text="`${order.customer_name} · ${order.customer_phone}`"></span>
+                                            <span class="mt-1 block text-xs font-semibold text-slate-500" x-text="`${paymentMethodLabel(order.payment_method)} · Pago ${paymentStatusLabel(order.payment_status)}`"></span>
                                         </span>
                                         <span class="flex items-center justify-between gap-5 sm:justify-end">
                                             <span class="text-xs text-slate-500" x-text="`${order.items?.length || 0} productos`"></span>
@@ -129,7 +130,11 @@
                                     <span class="shrink-0 font-extrabold" x-text="money(product.price)"></span>
                                 </div>
                                 <div class="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                                    <span class="text-xs font-bold" :class="product.available ? 'text-emerald-700' : 'text-slate-500'" x-text="product.available ? 'Disponible' : 'Pausado'"></span>
+                                    <div>
+                                        <span class="text-xs font-bold" :class="product.available ? 'text-emerald-700' : 'text-slate-500'" x-text="product.available ? 'Disponible' : 'Pausado'"></span>
+                                        <span class="ml-2 text-xs font-bold" :class="product.stock !== null && product.stock > 0 && product.stock <= 5 ? 'text-amber-800' : 'text-slate-500'" x-text="product.stock === null ? 'Sin límite' : product.stock === 0 ? 'Agotado' : `Stock: ${product.stock}`"></span>
+                                        <span x-show="product.stock !== null && product.stock > 0 && product.stock <= 5" class="ml-1 text-xs font-bold text-amber-800">Stock bajo</span>
+                                    </div>
                                     <div class="flex gap-2">
                                         <button type="button" @click="toggleAvailability(product)" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" x-text="product.available ? 'Desactivar' : 'Activar'"></button>
                                         <button type="button" @click="resetProductForm(product)" class="rounded-lg px-3 py-2 text-xs font-bold text-white" style="background-color: var(--brand)">Editar</button>
@@ -165,6 +170,9 @@
                 <label class="block text-sm font-bold">Precio
                     <input x-model="productForm.price" type="number" min="0.01" step="0.01" required class="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-3 font-normal outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15">
                 </label>
+                <label class="block text-sm font-bold">Stock (vacío = sin límite)
+                    <input x-model="productForm.stock" type="number" min="0" step="1" class="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-3 font-normal outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15" placeholder="Sin límite">
+                </label>
                 <label class="flex items-center gap-3 rounded-xl bg-[var(--page)] p-3.5 text-sm font-bold">
                     <input x-model="productForm.available" type="checkbox" class="size-4 accent-[var(--brand)]">
                     Disponible para pedidos
@@ -198,6 +206,19 @@
                         <div class="text-right">
                             <p class="text-xs font-bold uppercase tracking-wide text-slate-500">Total</p>
                             <p class="mt-1 text-xl font-black" x-text="money(selectedOrder.total)"></p>
+                        </div>
+                    </div>
+                    <div class="mt-4 rounded-xl border border-slate-200 p-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <p class="font-bold" x-text="`Pago: ${paymentMethodLabel(selectedOrder.payment_method)}`"></p>
+                            <span class="rounded-full bg-[var(--page)] px-3 py-1 text-sm font-bold" style="color: var(--brand)" x-text="paymentStatusLabel(selectedOrder.payment_status)"></span>
+                        </div>
+                        <p x-show="selectedOrder.payment_reference" class="mt-1 text-sm text-slate-600" x-text="`Referencia: ${selectedOrder.payment_reference}`"></p>
+                        <p x-show="selectedOrder.paid_at" class="mt-1 text-xs text-slate-500" x-text="`Registrado: ${new Date(selectedOrder.paid_at).toLocaleString('es-EC')}`"></p>
+                        <p x-show="selectedOrder.payment_confirmed_by" class="mt-1 text-xs text-slate-500" x-text="`Confirmó: ${selectedOrder.payment_confirmed_by?.name}`"></p>
+                        <div x-show="selectedOrder.payment_status === 'pendiente' && selectedOrder.status !== 'cancelado'" class="mt-3 flex flex-col gap-2 sm:flex-row">
+                            <input x-model="paymentReference" maxlength="255" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder="Referencia (opcional)">
+                            <button type="button" @click="registerPayment()" :disabled="paymentSaving" class="rounded-lg px-4 py-2 text-sm font-bold text-white disabled:opacity-60" style="background-color: var(--brand)" x-text="paymentSaving ? 'Registrando…' : 'Registrar pago'"></button>
                         </div>
                     </div>
                     <div class="mt-5">

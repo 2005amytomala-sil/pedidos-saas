@@ -85,12 +85,16 @@ class PublicMenuTest extends TestCase
             'tenant_id' => $other->id,
             'customer_name' => 'Ana',
             'customer_phone' => '0991234567',
+            'payment_method' => 'efectivo',
+            'payment_status' => 'pagado',
+            'paid_at' => '2026-01-01T12:00:00Z',
             'total' => '0.01',
             'items' => [['product_id' => $product->id, 'quantity' => 2, 'unit_price' => '0.01']],
         ]);
 
         $response->assertCreated()
-            ->assertJsonStructure(['message', 'order_number'])
+            ->assertJsonStructure(['message', 'order_number', 'payment_method', 'payment_status'])
+            ->assertJsonPath('payment_status', 'pendiente')
             ->assertJsonMissingPath('id')
             ->assertJsonMissingPath('total')
             ->assertJsonMissingPath('customer_phone');
@@ -117,10 +121,12 @@ class PublicMenuTest extends TestCase
 
         $this->postJson('/api/public/restaurants/la-perla/orders', [
             'customer_name' => 'Ana', 'customer_phone' => '0991234567',
+            'payment_method' => 'efectivo',
             'items' => [['product_id' => $foreignProduct->id, 'quantity' => 1]],
         ])->assertUnprocessable();
         $this->postJson('/api/public/restaurants/la-perla/orders', [
             'customer_name' => 'Ana', 'customer_phone' => '0991234567',
+            'payment_method' => 'efectivo',
             'items' => [['product_id' => $product->id, 'quantity' => 0]],
         ])->assertUnprocessable();
         $this->assertDatabaseCount('orders', 1);

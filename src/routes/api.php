@@ -20,9 +20,15 @@ Route::prefix('public/restaurants/{slug}')->group(function () {
     Route::get('/menu', [PublicRestaurantController::class, 'menu'])
         ->middleware(['throttle:60,1', ResolvePublicRestaurant::class])
         ->name('public.restaurants.menu');
+    Route::get('/availability', [PublicRestaurantController::class, 'availability'])
+        ->middleware(['throttle:60,1', ResolvePublicRestaurant::class])
+        ->name('public.restaurants.availability');
     Route::post('/orders', [PublicRestaurantController::class, 'store'])
         ->middleware(['throttle:8,1', ResolvePublicRestaurant::class])
         ->name('public.restaurants.orders.store');
+    Route::get('/orders/{orderNumber}', [PublicRestaurantController::class, 'track'])
+        ->middleware(['throttle:60,1', ResolvePublicRestaurant::class])
+        ->name('public.restaurants.orders.track');
 });
 
 Route::prefix('auth')->group(function () {
@@ -59,5 +65,6 @@ Route::middleware(['auth:api', ResolveTenant::class])->group(function () {
         Route::post('/orders', [OrderController::class, 'store'])->name('orders.store');
         Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
         Route::patch('/orders/{order}/status', [OrderController::class, 'updateStatus'])->name('orders.status');
+        Route::post('/orders/{order}/payment', [OrderController::class, 'registerPayment'])->name('orders.payment');
     });
 });
