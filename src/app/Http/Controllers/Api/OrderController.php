@@ -7,12 +7,15 @@ use App\Actions\Orders\RecordOrderPayment;
 use App\Actions\Orders\TransitionOrderStatus;
 use App\Enums\OrderStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\RegisterPaymentRequest;
 use App\Http\Requests\StoreOrderRequest;
 use App\Http\Requests\UpdateOrderStatusRequest;
-use App\Http\Requests\RegisterPaymentRequest;
 use App\Http\Resources\OrderResource;
 use App\Models\Order;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class OrderController extends Controller
@@ -76,5 +79,26 @@ class OrderController extends Controller
             $request->user(),
             $request->validated('reference'),
         ));
+    }
+
+    public function notifications(Order $order): JsonResponse
+    {
+        return response()->json([
+            'data' => $order->notifications()->orderByDesc('id')->get([
+                'id', 'event', 'destination', 'channel', 'recipient', 'status', 'attempts', 'error', 'sent_at', 'created_at',
+            ]),
+        ]);
+    }
+
+    public function receipt(Order $order): Response
+    {
+        $path = "receipts/{$order->tenant_id}/{$order->id}.html";
+        abort_unless(Storage::disk('local')->exists($path), 404, 'El comprobante todavía se está generando.');
+
+        return response(Storage::disk('local')->get($path), 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+            'Content-Disposition' => 'inline; filename="comprobante-'.$order->public_number.'.html"',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 }

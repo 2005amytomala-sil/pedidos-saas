@@ -23,7 +23,8 @@ class ProductResource extends JsonResource
             'price' => $this->price,
             'available' => $this->available,
             'stock' => $this->stock,
-            'image_url' => ProductImage::url($this->name),
+            'image_url' => ProductImage::url($this->resource),
+            'has_custom_image' => (bool) $this->image_path,
         ];
     }
 }

@@ -27,6 +27,7 @@ class StoreOrderRequest extends FormRequest
         return [
             'customer_name' => ['required', 'string', 'max:255'],
             'customer_phone' => ['required', 'string', 'max:30'],
+            'customer_email' => ['sometimes', 'nullable', 'email:rfc', 'max:254'],
             'payment_method' => ['required', Rule::enum(PaymentMethod::class)],
             'items' => ['required', 'array', 'min:1', 'max:50'],
             'items.*.product_id' => ['required', 'integer', 'min:1'],

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Actions\ManageProductImage;
 use App\Actions\SaveProduct;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreProductRequest;
@@ -9,6 +10,7 @@ use App\Http\Requests\UpdateProductRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -41,7 +43,22 @@ class ProductController extends Controller
         if ($data === []) {
             abort(422, 'Envía al menos un campo para actualizar.');
         }
+
         return ProductResource::make($saveProduct->update($product, $data, $request->user()));
+    }
+
+    public function uploadImage(Request $request, Product $product, ManageProductImage $manageImage): ProductResource
+    {
+        $validated = $request->validate([
+            'image' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=4096,max_height=4096'],
+        ]);
+
+        return ProductResource::make($manageImage->store($product, $validated['image'], $request->user()));
+    }
+
+    public function removeImage(Request $request, Product $product, ManageProductImage $manageImage): ProductResource
+    {
+        return ProductResource::make($manageImage->remove($product, $request->user()));
     }
 
     public function destroy(Product $product): JsonResponse

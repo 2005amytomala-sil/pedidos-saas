@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['tenant_id', 'customer_name', 'customer_phone', 'status', 'total', 'public_number', 'payment_method', 'payment_status', 'paid_at', 'payment_reference', 'payment_confirmed_by'])]
+#[Fillable(['tenant_id', 'customer_name', 'customer_phone', 'customer_email', 'status', 'total', 'public_number', 'payment_method', 'payment_status', 'paid_at', 'payment_reference', 'payment_confirmed_by'])]
 class Order extends Model
 {
     use HasTenantScope;
@@ -45,6 +45,11 @@ class Order extends Model
     public function stockMovements(): HasMany
     {
         return $this->hasMany(StockMovement::class);
+    }
+
+    public function notifications(): HasMany
+    {
+        return $this->hasMany(OrderNotification::class);
     }
 
     public function paymentConfirmedBy(): BelongsTo

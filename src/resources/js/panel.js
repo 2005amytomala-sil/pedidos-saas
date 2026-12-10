@@ -25,12 +25,13 @@ async function apiRequest(path, options = {}) {
     const headers = new Headers(options.headers || {});
     headers.set('Accept', 'application/json');
     headers.set('Authorization', `Bearer ${token}`);
-    if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+    if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
-    const response = await fetch(path, { ...options, headers });
+    const { responseType, ...fetchOptions } = options;
+    const response = await fetch(path, { ...fetchOptions, headers });
     let payload = {};
     try {
-        payload = await response.json();
+        payload = responseType === 'text' ? await response.text() : await response.json();
     } catch {
         payload = {};
     }
@@ -116,6 +117,7 @@ Alpine.data('staffPanel', () => ({
     orderRequestSequence: 0,
     orderPagination: { current_page: 1, last_page: 1, total: 0 },
     selectedOrder: null,
+    notificationHistory: [],
     detailLoading: false,
     detailError: '',
     changingStatus: false,
@@ -128,6 +130,10 @@ Alpine.data('staffPanel', () => ({
     paymentReference: '',
     editingProductId: null,
     productForm: { name: '', category: '', description: '', price: '', available: true },
+    productImageFile: null,
+    productImagePreview: null,
+    productHasCustomImage: false,
+    removeProductImage: false,
     refreshTimer: null,
 
     async init() {
@@ -217,12 +223,15 @@ Alpine.data('staffPanel', () => ({
 
     async openOrder(id) {
         this.selectedOrder = null;
+        this.notificationHistory = [];
         this.paymentReference = '';
         this.detailLoading = true;
         this.detailError = '';
         try {
             const response = await apiRequest(`/api/orders/${id}`);
             this.selectedOrder = response.data;
+            const notifications = await apiRequest(`/api/pedidos/${id}/notificaciones`);
+            this.notificationHistory = notifications.data || [];
         } catch (error) {
             this.detailError = error.message;
         } finally {
@@ -276,6 +285,26 @@ Alpine.data('staffPanel', () => ({
         }
     },
 
+    async viewReceipt() {
+        if (!this.selectedOrder) return;
+        const tab = window.open('about:blank', '_blank');
+        if (!tab) {
+            this.detailError = 'Permite las ventanas emergentes para abrir el comprobante.';
+            return;
+        }
+        tab.opener = null;
+        try {
+            const html = await apiRequest(`/api/pedidos/${this.selectedOrder.id}/comprobante`, { responseType: 'text', headers: { Accept: 'text/html' } });
+            if (!html) throw new Error('El comprobante todavía se está generando. Inténtalo de nuevo en unos segundos.');
+            const blobUrl = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+            tab.location.href = blobUrl;
+            window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+        } catch (error) {
+            tab.close();
+            this.detailError = error.message || 'No pudimos abrir el comprobante.';
+        }
+    },
+
     async loadProducts() {
         if (!this.isAdmin) return;
         this.activeTab = 'products';
@@ -292,12 +321,41 @@ Alpine.data('staffPanel', () => ({
     },
 
     resetProductForm(product = null) {
+        if (this.productImagePreview?.startsWith('blob:')) URL.revokeObjectURL(this.productImagePreview);
+        const imageInput = document.getElementById('product-image');
+        if (imageInput) imageInput.value = '';
         this.editingProductId = product?.id || null;
         this.productForm = product
             ? { name: product.name, category: product.category || '', description: product.description || '', price: product.price, available: product.available, stock: product.stock ?? '' }
             : { name: '', category: '', description: '', price: '', available: true, stock: '' };
+        this.productImageFile = null;
+        this.productImagePreview = product?.image_url || null;
+        this.productHasCustomImage = Boolean(product?.has_custom_image);
+        this.removeProductImage = false;
         this.productFormOpen = true;
         this.productsError = '';
+    },
+
+    selectProductImage(event) {
+        const file = event.target.files?.[0] || null;
+        if (!file) return;
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+            this.productsError = 'Selecciona JPG, JPEG, PNG o WEBP de máximo 2 MB.';
+            event.target.value = '';
+            return;
+        }
+        if (this.productImagePreview?.startsWith('blob:')) URL.revokeObjectURL(this.productImagePreview);
+        this.productImageFile = file;
+        this.productImagePreview = URL.createObjectURL(file);
+        this.removeProductImage = false;
+        this.productsError = '';
+    },
+
+    clearProductImage() {
+        if (this.productImagePreview?.startsWith('blob:')) URL.revokeObjectURL(this.productImagePreview);
+        this.productImageFile = null;
+        this.productImagePreview = null;
+        this.removeProductImage = this.productHasCustomImage;
     },
 
     async saveProduct() {
@@ -314,7 +372,16 @@ Alpine.data('staffPanel', () => ({
         };
         try {
             const path = this.editingProductId ? `/api/products/${this.editingProductId}` : '/api/products';
-            await apiRequest(path, { method: this.editingProductId ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
+            const saved = await apiRequest(path, { method: this.editingProductId ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
+            const productId = this.editingProductId || saved.data?.id;
+            this.editingProductId = productId;
+            if (this.productImageFile) {
+                const form = new FormData();
+                form.append('image', this.productImageFile);
+                await apiRequest(`/api/products/${productId}/image`, { method: 'POST', body: form });
+            } else if (this.removeProductImage && productId) {
+                await apiRequest(`/api/products/${productId}/image`, { method: 'DELETE' });
+            }
             this.productFormOpen = false;
             await this.loadProducts();
         } catch (error) {

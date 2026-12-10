@@ -15,3 +15,4 @@ Artisan::command('idempotency:prune', function (): void {
 })->purpose('Elimina claves de idempotencia que ya expiraron.');
 
 Schedule::command('idempotency:prune')->daily();
+Schedule::command('queue:prune-failed --hours=168')->daily();

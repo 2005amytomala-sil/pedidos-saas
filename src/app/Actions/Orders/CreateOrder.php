@@ -5,6 +5,7 @@ namespace App\Actions\Orders;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\StockMovementType;
+use App\Jobs\GenerateOrderReceipt;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
 use App\Models\Product;
@@ -17,6 +18,8 @@ use Illuminate\Validation\ValidationException;
 
 class CreateOrder
 {
+    public function __construct(private readonly RecordOrderNotification $recordNotification) {}
+
     public function handle(array $data, ?User $actor): Order
     {
         return DB::transaction(function () use ($data, $actor): Order {
@@ -59,6 +62,7 @@ class CreateOrder
             $order = Order::create([
                 'customer_name' => $data['customer_name'],
                 'customer_phone' => $data['customer_phone'],
+                'customer_email' => $data['customer_email'] ?? null,
                 'status' => OrderStatus::Recibido,
                 'total' => number_format($totalCents / 100, 2, '.', ''),
                 'public_number' => Str::upper(Str::random(12)),
@@ -91,6 +95,9 @@ class CreateOrder
                 'to_status' => OrderStatus::Recibido,
                 'changed_at' => now(),
             ]);
+
+            $this->recordNotification->record($order, 'pedido_recibido', OrderStatus::Recibido->value);
+            GenerateOrderReceipt::dispatch((int) $order->id, (int) $order->tenant_id)->afterCommit();
 
             return $order->load(['items.product', 'statusHistory.changedBy', 'paymentConfirmedBy']);
         });

@@ -53,7 +53,7 @@ class PublicRestaurantController extends Controller
             'products' => collect($page->items())->map(fn (Product $product): array => $product->only([
                 'id', 'name', 'category', 'description', 'price',
             ]) + [
-                'image_url' => ProductImage::url($product->name),
+                'image_url' => ProductImage::url($product),
                 'stock_status' => $this->stockStatus($product->stock),
             ])->values(),
             'pagination' => [

@@ -3,6 +3,7 @@
 namespace App\Actions\Orders;
 
 use App\Enums\PaymentStatus;
+use App\Jobs\GenerateOrderReceipt;
 use App\Models\Order;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +34,8 @@ class RecordOrderPayment
                 'payment_reference' => $reference,
                 'payment_confirmed_by' => $actor->id,
             ]);
+            app(RecordOrderNotification::class)->record($order, 'pago_registrado', 'pagado');
+            GenerateOrderReceipt::dispatch((int) $order->id, (int) $order->tenant_id)->afterCommit();
 
             return $order->load(['items.product', 'statusHistory.changedBy', 'paymentConfirmedBy']);
         });

@@ -7,6 +7,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\StockMovementType;
 use App\Enums\UserRole;
+use App\Jobs\GenerateOrderReceipt;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
 use App\Models\Product;
@@ -93,6 +94,10 @@ class TransitionOrderStatus
                 'to_status' => $target,
                 'changed_at' => now(),
             ]);
+
+            $notificationEvent = $target === OrderStatus::Cancelado ? 'pedido_cancelado' : 'estado_cambiado';
+            app(RecordOrderNotification::class)->record($order, $notificationEvent, $target->value);
+            GenerateOrderReceipt::dispatch((int) $order->id, (int) $order->tenant_id)->afterCommit();
 
             return $order->load(['items.product', 'statusHistory.changedBy', 'paymentConfirmedBy']);
         });

@@ -57,12 +57,14 @@ class PublicMenuTest extends TestCase
     {
         $tenant = $this->restaurant();
         $withImage = $this->product($tenant, 'Arroz marinero');
+        $accentedUppercase = $this->product($tenant, 'LASAÑA DE CARNE');
         $withoutImage = $this->product($tenant, 'Producto sin imagen');
 
         $menu = $this->getJson('/api/public/restaurants/la-perla/menu')->assertOk();
         $productsById = collect($menu->json('products'))->keyBy('id');
 
         $this->assertStringEndsWith('/images/restaurants/arroz-marinero.jpg', $productsById[$withImage->id]['image_url']);
+        $this->assertStringEndsWith('/images/restaurants/lasa%C3%B1a-carne.jpg', $productsById[$accentedUppercase->id]['image_url']);
         $this->assertNull($productsById[$withoutImage->id]['image_url']);
     }
 
