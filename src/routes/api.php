@@ -57,6 +57,8 @@ Route::middleware(['auth:api', ResolveTenant::class])->group(function () {
 
     Route::middleware(RequireRole::class.':admin')->group(function () {
         Route::patch('/products/{product}', [ProductController::class, 'update'])->name('products.update');
+        Route::post('/products/{product}/image', [ProductController::class, 'uploadImage'])->name('products.image.store');
+        Route::delete('/products/{product}/image', [ProductController::class, 'removeImage'])->name('products.image.destroy');
         Route::delete('/products/{product}', [ProductController::class, 'destroy'])->name('products.destroy');
     });
 
@@ -77,5 +79,7 @@ Route::middleware(['auth:api', ResolveTenant::class])->group(function () {
             ]);
         Route::put('/pedidos/{order}/estado', [OrderController::class, 'updateStatus'])->name('pedidos.estado');
         Route::post('/pedidos/{order}/pago', [OrderController::class, 'registerPayment'])->name('pedidos.pago');
+        Route::get('/pedidos/{order}/notificaciones', [OrderController::class, 'notifications'])->name('pedidos.notificaciones');
+        Route::get('/pedidos/{order}/comprobante', [OrderController::class, 'receipt'])->name('pedidos.comprobante');
     });
 });

@@ -181,6 +181,9 @@
                         <label class="block text-sm font-semibold" for="customer-phone">Teléfono
                             <input id="customer-phone" x-model.trim="customerPhone" required maxlength="30" autocomplete="tel" type="tel" class="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-base font-normal outline-none transition placeholder:text-slate-400 focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15" placeholder="Tu número de contacto">
                         </label>
+                        <label class="block text-sm font-semibold" for="customer-email">Correo electrónico (opcional)
+                            <input id="customer-email" x-model.trim="customerEmail" maxlength="254" autocomplete="email" type="email" class="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-base font-normal outline-none transition placeholder:text-slate-400 focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15" placeholder="tu@correo.com">
+                        </label>
                         <button type="submit" :disabled="cartItems.length === 0 || sending || loading || checkingAnyStock" class="flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3.5 font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50" style="background-color: var(--brand)">
                             <span x-show="sending" class="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white"></span>
                             <span x-text="sending ? 'Enviando pedido…' : 'Enviar pedido'"></span>

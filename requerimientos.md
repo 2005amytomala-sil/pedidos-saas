@@ -113,3 +113,23 @@
 - [x] Suite completa: 55 pruebas y 388 aserciones; Vite build aprobado.
 - [ ] Concurrencia real de POST simultáneos no ejecutada en esta verificación; el índice único PostgreSQL y el manejo de conflicto están implementados, y el cambio de estado bloquea la fila.
 - [ ] Migración no aplicada a `pedidos_saas`; la migración se aplicó al ejecutar la suite contra `pedidos_saas_test`.
+
+## Paso 8C: imagenes de productos, jobs y notificaciones
+
+- [x] Resolucion por nombre normalizado: tildes, `ñ`, mayusculas, espacios y
+  extensiones admitidas; fallback entre imagen subida, convencional y `null`.
+- [x] Subida admin validada (JPG/JPEG/PNG/WEBP, 2 MB y dimensiones razonables),
+  nombres generados, aislamiento por tenant, vista previa, reemplazo y retirada.
+- [x] Cola database, tablas existentes de Laravel, servicio Docker `queue`,
+  `storage:link` al arrancar y documentacion para volumen persistente en Railway
+  y worker separado.
+- [x] Correo opcional del cliente, historial idempotente y eventos de creacion,
+  primer pago, cambio efectivo de estado y cancelacion.
+- [x] Jobs con after-commit, reintentos, backoff, contexto tenant aislado, correo
+  por mailer `log` y comprobante HTML imprimible (sin PDF).
+- [x] Endpoint autenticado de notificaciones, historial en el panel y acceso
+  autenticado al comprobante; el seguimiento publico no muestra correo.
+- [x] Pruebas focalizadas de imagen, permisos, tenant, idempotencia, stock,
+  eventos, reintentos, cola sync y comprobante.
+- [ ] Recorrido HTTP completo con worker y migraciones aditivas en la base de
+  desarrollo pendiente de la verificacion final.

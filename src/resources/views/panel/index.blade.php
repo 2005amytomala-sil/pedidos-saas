@@ -119,6 +119,10 @@
                     <div x-show="!productsLoading && products.length > 0" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                         <template x-for="product in products" :key="product.id">
                             <article class="rounded-2xl bg-[var(--surface)] p-5 shadow-sm ring-1 ring-black/5">
+                                <template x-if="product.image_url">
+                                    <img :src="product.image_url" :alt="product.name" loading="lazy" class="mb-4 aspect-[4/3] w-full rounded-xl object-cover">
+                                </template>
+                                <div x-show="!product.image_url" class="mb-4 grid aspect-[4/3] w-full place-items-center rounded-xl bg-[var(--page)] text-4xl" aria-hidden="true">🍽</div>
                                 <div class="flex items-start justify-between gap-3">
                                     <div class="min-w-0">
                                         <div class="flex flex-wrap items-center gap-2">
@@ -170,6 +174,16 @@
                 <label class="block text-sm font-bold">Precio
                     <input x-model="productForm.price" type="number" min="0.01" step="0.01" required class="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-3 font-normal outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15">
                 </label>
+                <div class="space-y-2">
+                    <label for="product-image" class="block text-sm font-bold">Imagen del producto (máximo 2 MB)</label>
+                    <input id="product-image" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" @change="selectProductImage($event)" class="block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                    <template x-if="productImagePreview">
+                        <img :src="productImagePreview" :alt="productForm.name || 'Vista previa del producto'" class="aspect-[4/3] w-full rounded-xl object-cover">
+                    </template>
+                    <div x-show="!productImagePreview" class="grid aspect-[4/3] place-items-center rounded-xl bg-[var(--page)] text-4xl" aria-hidden="true">🍽</div>
+                    <button x-show="productHasCustomImage || productImageFile" type="button" @click="clearProductImage()" class="text-sm font-bold text-red-700 underline">Quitar imagen subida</button>
+                    <div x-show="productsError" class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert" x-text="productsError"></div>
+                </div>
                 <label class="block text-sm font-bold">Stock (vacío = sin límite)
                     <input x-model="productForm.stock" type="number" min="0" step="1" class="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-3 font-normal outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15" placeholder="Sin límite">
                 </label>
@@ -243,6 +257,22 @@
                             </template>
                         </ol>
                         <p x-show="selectedOrder.status_history.length === 0" class="mt-2 text-sm text-slate-500">No hay cambios registrados.</p>
+                    </div>
+                    <div class="mt-5">
+                        <h3 class="font-extrabold">Notificaciones al cliente</h3>
+                        <ul class="mt-2 space-y-2">
+                            <template x-for="notification in notificationHistory" :key="notification.id">
+                                <li class="rounded-xl bg-[var(--page)] p-3 text-sm">
+                                    <p class="font-bold" x-text="`${notification.event.replaceAll('_', ' ')} · ${notification.destination.replaceAll('_', ' ')}`"></p>
+                                    <p class="text-slate-600" x-text="`${notification.channel} · ${notification.status} · ${notification.recipient || 'sin correo'}`"></p>
+                                    <p x-show="notification.error" class="mt-1 text-xs text-red-700" x-text="notification.error"></p>
+                                </li>
+                            </template>
+                        </ul>
+                        <p x-show="notificationHistory.length === 0" class="mt-2 text-sm text-slate-500">Aún no hay notificaciones registradas.</p>
+                    </div>
+                    <div class="mt-5 border-t border-slate-200 pt-4">
+                        <button type="button" @click="viewReceipt()" class="rounded-xl px-4 py-2.5 text-sm font-bold text-white" style="background-color: var(--brand)">Ver comprobante</button>
                     </div>
                     <div x-show="allowedTransitions(selectedOrder.status).length" class="mt-6 border-t border-slate-200 pt-5">
                         <p class="mb-3 text-sm font-bold">Cambiar estado</p>

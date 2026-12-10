@@ -16,6 +16,7 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
     stockErrors: {},
     customerName: '',
     customerPhone: '',
+    customerEmail: '',
     paymentMethod: 'efectivo',
     receiptPaymentMethod: null,
     receiptPaymentStatus: null,
@@ -182,6 +183,7 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
                 body: JSON.stringify({
                     customer_name: this.customerName,
                     customer_phone: this.customerPhone,
+                    customer_email: this.customerEmail || null,
                     payment_method: this.paymentMethod,
                     items: this.cartItems.map(({ id, quantity }) => ({ product_id: id, quantity })),
                 }),
@@ -235,6 +237,7 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
         this.receipt = null;
         this.customerName = '';
         this.customerPhone = '';
+        this.customerEmail = '';
         this.paymentMethod = 'efectivo';
         this.receiptPaymentMethod = null;
         this.receiptPaymentStatus = null;

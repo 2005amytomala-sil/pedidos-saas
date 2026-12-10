@@ -399,3 +399,48 @@ $replay = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/pedidos 
 $id = $first.data.id
 Invoke-RestMethod -Method Put -Uri "http://localhost:8000/api/pedidos/$id/estado" -Headers $headers -ContentType 'application/json' -Body (@{ estado = 'confirmado' } | ConvertTo-Json)
 ```
+
+## Imagenes, notificaciones y colas (paso 8C)
+
+El panel permite al admin subir o quitar una imagen de cada producto. Se aceptan
+JPG, JPEG, PNG y WEBP de hasta 2 MB y dimensiones maximas de 4096 x 4096. Los
+archivos reciben un nombre aleatorio y se guardan en
+`storage/app/public/products/{tenant_id}/`; `storage:link` se ejecuta durante
+el arranque del contenedor. Sin imagen personalizada, el menu busca una imagen
+en `public/images/restaurants` normalizando tildes, `ñ`, mayusculas y espacios.
+Los archivos existentes se conservan; no se renombran automaticamente.
+
+En Railway, monta un volumen persistente en
+`/var/www/html/storage/app/public` (o en la ruta equivalente de la aplicacion).
+Sin ese volumen las imagenes subidas se pierden al recrear o desplegar el
+servicio. Si el servicio de cola tambien necesita compartir archivos con el
+servicio web, ambos deben usar almacenamiento compartido.
+
+La cola usa PostgreSQL mediante `QUEUE_CONNECTION=database`; no requiere Redis.
+En desarrollo, inicia el worker con:
+
+```powershell
+docker compose up -d queue
+# Alternativa dentro del contenedor app:
+docker compose exec -T app php artisan queue:work --tries=3 --max-time=3600
+```
+
+En Railway configura un segundo servicio desde el mismo repositorio, con las
+mismas variables de entorno y el comando
+`php artisan queue:work --tries=3 --max-time=3600`. La aplicacion usa
+`MAIL_MAILER=log` por defecto: no envia correo SMTP real; los mensajes se
+escriben en `storage/logs/laravel.log`. Configura un mailer real solo cuando
+quieras enviar correos a clientes.
+
+Los pedidos aceptan `customer_email` opcional. Sin correo se conserva un evento
+con estado `omitida`; con correo se registran intentos y resultado en
+`order_notifications`. Las tareas se despachan tras confirmar la transaccion,
+incluidas creacion, primer pago, transiciones efectivas y cancelacion. El panel
+muestra el historial y permite abrir el comprobante. `GET
+/api/pedidos/{id}/notificaciones` y `GET /api/pedidos/{id}/comprobante` requieren
+JWT y pertenecen al tenant autenticado. El comprobante se genera como HTML
+imprimible; no se instalo ni se genero un PDF.
+
+El scheduler registra la poda diaria de jobs fallidos antiguos. Para ejecutarlo
+en un entorno sin scheduler administrado, configura cron para invocar
+`php artisan schedule:run` cada minuto.

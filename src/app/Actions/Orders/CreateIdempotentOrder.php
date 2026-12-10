@@ -17,6 +17,7 @@ class CreateIdempotentOrder
     /**
      * @param  callable(Order): array{body: array<string, mixed>}  $makeResponse
      * @return array{status: int, body: array<string, mixed>, replayed: bool}
+     *
      * @throws JsonException
      */
     public function handle(
@@ -121,6 +122,9 @@ class CreateIdempotentOrder
             'payment_method' => $data['payment_method'],
             'items' => $items,
         ];
+        if (! empty($data['customer_email'])) {
+            $normalized['customer_email'] = mb_strtolower(trim($data['customer_email']), 'UTF-8');
+        }
 
         return hash('sha256', json_encode($normalized, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
     }
