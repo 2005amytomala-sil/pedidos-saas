@@ -85,6 +85,7 @@ class StaffPanelTest extends TestCase
         $created = $this->postJson('/api/public/restaurants/don-mario/orders', [
             'customer_name' => 'Cliente invitado',
             'customer_phone' => '0991234567',
+            'payment_method' => 'efectivo',
             'items' => [['product_id' => $product->id, 'quantity' => 1]],
         ])->assertCreated();
 

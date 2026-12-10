@@ -104,16 +104,26 @@ Solo el admin puede modificar (`PATCH /api/products/{id}`) o eliminar
 puede eliminar (409). Tanto admin como empleado pueden crear y consultar
 pedidos y cambiar su estado.
 
-- `POST /api/orders`: requiere `customer_name`, `customer_phone` e `items`
+- `POST /api/orders`: requiere `customer_name`, `customer_phone`, `payment_method`
+  (`efectivo` o `transferencia`) e `items`
   (cada línea con `product_id` y `quantity`). El servidor toma el precio vigente
   y calcula el total. Productos ajenos o no disponibles producen 422.
 - `GET /api/orders?status=recibido&per_page=15`: lista paginada, filtrable por
   estado.
 - `GET /api/orders/{id}`: devuelve el pedido, sus líneas y el historial.
+- `POST /api/orders/{id}/payment`: admin o empleado del mismo restaurante registra
+  un pago simulado con `{"reference":"TRX-123"}` (la referencia es opcional).
+  Repetir la confirmación no cambia el primer registro; un pedido cancelado responde 409.
 - `PATCH /api/orders/{id}/status`: recibe `{"status":"confirmado"}`. El camino
   normal es `recibido`, `confirmado`, `en_preparacion`, `listo`, `entregado`.
   Solo admin puede cancelar pedidos recibidos o confirmados. Un salto inválido
   devuelve 409. El historial guarda autor, estados y fecha.
+
+Los pedidos nuevos siempre empiezan con pago `pendiente`; los campos de estado,
+fecha, referencia y tenant que el cliente agregue al cuerpo no se toman como fuente
+de verdad. Una transferencia debe registrarse pagada antes de `en_preparacion`; un
+pago en efectivo debe registrarse antes de `entregado`. Cancelar un pedido pagado
+lo marca `reembolsado` y devuelve sus existencias en la misma transacciÃ³n.
 
 ### Probar un pedido desde PowerShell
 
@@ -131,7 +141,7 @@ Crea un producto (puedes omitirlo y usar uno de `GET /api/products`):
 ```powershell
 $product = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/products `
   -Headers $headers -ContentType 'application/json' `
-  -Body (@{ name = 'Ceviche demo'; description = 'Ceviche fresco'; price = 8.50; available = $true } | ConvertTo-Json)
+  -Body (@{ name = 'Ceviche demo'; description = 'Ceviche fresco'; price = 8.50; available = $true; stock = 10 } | ConvertTo-Json)
 ```
 
 Crea el pedido, lista pedidos, revisa el detalle y avanza por los estados:
@@ -139,14 +149,19 @@ Crea el pedido, lista pedidos, revisa el detalle y avanza por los estados:
 ```powershell
 $order = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/orders `
   -Headers $headers -ContentType 'application/json' `
-  -Body (@{ customer_name = 'Ana'; customer_phone = '0991234567'; items = @(@{ product_id = $product.data.id; quantity = 2 }) } | ConvertTo-Json -Depth 5)
+  -Body (@{ customer_name = 'Ana'; customer_phone = '0991234567'; payment_method = 'efectivo'; items = @(@{ product_id = $product.data.id; quantity = 2 }) } | ConvertTo-Json -Depth 5)
 $orderId = $order.data.id
 Invoke-RestMethod -Uri 'http://localhost:8000/api/orders?status=recibido' -Headers $headers
 Invoke-RestMethod -Uri "http://localhost:8000/api/orders/$orderId" -Headers $headers
-foreach ($status in @('confirmado', 'en_preparacion', 'listo', 'entregado')) {
+foreach ($status in @('confirmado', 'en_preparacion', 'listo')) {
   Invoke-RestMethod -Method Patch -Uri "http://localhost:8000/api/orders/$orderId/status" `
-    -Headers $headers -ContentType 'application/json' -Body (@{ status = $status } | ConvertTo-Json)
+  -Headers $headers -ContentType 'application/json' -Body (@{ status = $status } | ConvertTo-Json)
 }
+Invoke-RestMethod -Method Post -Uri "http://localhost:8000/api/orders/$orderId/payment" `
+  -Headers $headers -ContentType 'application/json' `
+  -Body (@{ reference = 'EF-123' } | ConvertTo-Json)
+Invoke-RestMethod -Method Patch -Uri "http://localhost:8000/api/orders/$orderId/status" `
+  -Headers $headers -ContentType 'application/json' -Body (@{ status = 'entregado' } | ConvertTo-Json)
 ```
 
 La prueba automatizada usa solo `pedidos_saas_test`, protegida por la
@@ -181,12 +196,15 @@ $product = $menu.products[0]
 $body = @{
   customer_name = 'Ana'
   customer_phone = '0991234567'
+  payment_method = 'efectivo'
   items = @(@{ product_id = $product.id; quantity = 2 })
 } | ConvertTo-Json -Depth 5
 $receipt = Invoke-RestMethod -Method Post `
   -Uri "http://localhost:8000/api/public/restaurants/$slug/orders" `
   -ContentType 'application/json' -Body $body
 $receipt.order_number
+$track = Invoke-RestMethod -Uri "http://localhost:8000/api/public/restaurants/$slug/orders/$($receipt.order_number)"
+$track.payment_status
 ```
 
 Los importes del carrito son estimados para orientar al cliente; el backend
@@ -222,3 +240,77 @@ por categoria, busqueda y el boton “Cargar mas”; los productos ya agregados
 permanecen en el carrito al cambiar filtros. En pantallas grandes el carrito
 queda fijo al desplazarse; en celular se abre desde el boton inferior con cantidad
 y total estimado.
+
+## Inventario y pago simulado (paso 8B-1)
+
+`products.stock` es un entero nullable: `null` significa sin limite y `0` agotado.
+Un stock finito no puede ser negativo. El panel permite fijarlo o ajustarlo como
+admin; cada ajuste queda en `stock_movements`. Crear un pedido bloquea sus productos
+en orden ascendente de id, agrupa lineas repetidas, valida y descuenta dentro de una
+transaccion. Si falta inventario, responde 409 con producto, cantidad solicitada y
+disponible, y revierte el pedido completo. Cancelar, solo por admin en los estados
+iniciales, devuelve las unidades y registra el movimiento dentro de la misma
+transaccion.
+
+El menu publico solo expone `stock_status`: `agotado`, `ultimas_unidades` para un
+stock de 1 a 5, o `disponible`; nunca muestra el conteo exacto. Al agregar unidades,
+el navegador consulta una respuesta booleana en disponibilidad. El backend vuelve
+a validar al confirmar el pedido, porque otra compra podria consumir existencias.
+
+Al pedir se elige efectivo o transferencia. Todo pedido empieza con pago
+`pendiente`; `payment_status`, `paid_at`, referencia y tenant enviados por el cliente
+no cambian el estado inicial. Admin o empleado del mismo restaurante confirman el
+pago mediante `POST /api/orders/{id}/payment` con una referencia opcional. Repetir
+la confirmacion no altera el primer pago. Transferencia debe estar pagada antes de
+`en_preparacion`; efectivo antes de `entregado`. Cancelar un pedido pagado lo marca
+`reembolsado` y repone el stock de forma atomica en la misma transaccion. La migracion
+clasifica pedidos anteriores como efectivo y marca pagados los ya entregados.
+
+La respuesta publica de creacion incluye solo el numero de confirmacion, el metodo
+y el estado inicial del pago; no devuelve id interno, nombre, telefono, total ni
+referencia.
+
+El seguimiento publico por el numero de confirmacion usa:
+
+```text
+GET /api/public/restaurants/{slug}/orders/{order_number}
+```
+
+Devuelve estado del pedido, metodo y estado del pago y fecha de pago. No devuelve
+nombre, telefono, total ni referencia. El menu consulta este endpoint desde la
+confirmacion del pedido y permite actualizar el estado manualmente.
+
+Para probar inventario desde PowerShell, crea un producto con stock finito y
+consulta su stock en la API autenticada:
+
+```powershell
+$product = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/products `
+  -Headers $headers -ContentType 'application/json' `
+  -Body (@{ name = 'Pizza con stock'; category = 'Pizzas'; price = 9; stock = 3 } | ConvertTo-Json)
+
+$order = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/orders `
+  -Headers $headers -ContentType 'application/json' `
+  -Body (@{ customer_name = 'Ana'; customer_phone = '0991234567'; payment_method = 'transferencia'; items = @(@{ product_id = $product.data.id; quantity = 2 }) } | ConvertTo-Json -Depth 5)
+$orderId = $order.data.id
+
+Invoke-RestMethod -Method Patch -Uri "http://localhost:8000/api/orders/$orderId/status" `
+  -Headers $headers -ContentType 'application/json' -Body (@{ status = 'confirmado' } | ConvertTo-Json)
+Invoke-RestMethod -Method Post -Uri "http://localhost:8000/api/orders/$orderId/payment" `
+  -Headers $headers -ContentType 'application/json' -Body (@{ reference = 'TRX-2026-001' } | ConvertTo-Json)
+Invoke-RestMethod -Method Patch -Uri "http://localhost:8000/api/orders/$orderId/status" `
+  -Headers $headers -ContentType 'application/json' -Body (@{ status = 'en_preparacion' } | ConvertTo-Json)
+```
+
+Para comprobar una cancelacion pagada y el reembolso automatico, crea otro pedido
+en estado inicial, registra el pago y cancela como admin:
+
+```powershell
+$cancelOrder = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/orders `
+  -Headers $headers -ContentType 'application/json' `
+  -Body (@{ customer_name = 'Luis'; customer_phone = '0997654321'; payment_method = 'efectivo'; items = @(@{ product_id = $product.data.id; quantity = 1 }) } | ConvertTo-Json -Depth 5)
+$cancelId = $cancelOrder.data.id
+Invoke-RestMethod -Method Post -Uri "http://localhost:8000/api/orders/$cancelId/payment" `
+  -Headers $headers -ContentType 'application/json' -Body (@{} | ConvertTo-Json)
+Invoke-RestMethod -Method Patch -Uri "http://localhost:8000/api/orders/$cancelId/status" `
+  -Headers $headers -ContentType 'application/json' -Body (@{ status = 'cancelado' } | ConvertTo-Json)
+```

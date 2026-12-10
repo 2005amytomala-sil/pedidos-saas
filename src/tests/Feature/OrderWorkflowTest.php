@@ -42,7 +42,7 @@ class OrderWorkflowTest extends TestCase
         $tenant = $this->restaurant('la-perla');
         $user = $this->user($tenant, UserRole::Empleado);
         $product = $this->product($tenant);
-        $this->as($user)->postJson('/api/orders', ['customer_name' => 'Ana', 'customer_phone' => '0991234567', 'total' => '0.01', 'items' => [['product_id' => $product->id, 'quantity' => 2, 'unit_price' => '0.01']]])
+        $this->as($user)->postJson('/api/orders', ['customer_name' => 'Ana', 'customer_phone' => '0991234567', 'payment_method' => 'efectivo', 'total' => '0.01', 'items' => [['product_id' => $product->id, 'quantity' => 2, 'unit_price' => '0.01']]])
             ->assertCreated()->assertJsonPath('data.total', '17.00')->assertJsonPath('data.status', 'recibido')->assertJsonPath('data.items.0.unit_price', '8.50')->assertJsonPath('data.status_history.0.to', 'recibido');
         $this->assertDatabaseHas('orders', ['tenant_id' => $tenant->id, 'total' => '17.00']);
         $this->assertDatabaseHas('order_status_histories', ['changed_by' => $user->id, 'from_status' => null, 'to_status' => 'recibido']);
@@ -56,7 +56,7 @@ class OrderWorkflowTest extends TestCase
         $foreign = $this->product($other);
         $unavailable = $this->product($tenant, 'No disponible', available: false);
         foreach ([$foreign, $unavailable] as $product) {
-            $this->as($user)->postJson('/api/orders', ['customer_name' => 'Ana', 'customer_phone' => '099', 'items' => [['product_id' => $product->id, 'quantity' => 1]]])->assertUnprocessable();
+            $this->as($user)->postJson('/api/orders', ['customer_name' => 'Ana', 'customer_phone' => '099', 'payment_method' => 'efectivo', 'items' => [['product_id' => $product->id, 'quantity' => 1]]])->assertUnprocessable();
         }
         $this->assertDatabaseCount('orders', 0);
     }
@@ -90,15 +90,18 @@ class OrderWorkflowTest extends TestCase
         $employee = $this->user($tenant, UserRole::Empleado);
         $admin = $this->user($tenant);
         $product = $this->product($tenant);
-        $id = $this->as($employee)->postJson('/api/orders', ['customer_name' => 'Ana', 'customer_phone' => '099', 'items' => [['product_id' => $product->id, 'quantity' => 1]]])->assertCreated()->json('data.id');
+        $id = $this->as($employee)->postJson('/api/orders', ['customer_name' => 'Ana', 'customer_phone' => '099', 'payment_method' => 'efectivo', 'items' => [['product_id' => $product->id, 'quantity' => 1]]])->assertCreated()->json('data.id');
         $this->patchJson("/api/orders/$id/status", ['status' => 'listo'])->assertStatus(409);
         $this->patchJson("/api/orders/$id/status", ['status' => 'cancelado'])->assertForbidden();
         foreach (['confirmado', 'en_preparacion', 'listo', 'entregado'] as $status) {
+            if ($status === 'entregado') {
+                $this->postJson("/api/orders/$id/payment", [])->assertOk();
+            }
             $this->patchJson("/api/orders/$id/status", ['status' => $status])->assertOk()->assertJsonPath('data.status', $status);
         }
         $this->assertDatabaseCount('order_status_histories', 5);
         $this->as($admin)->patchJson("/api/orders/$id/status", ['status' => 'cancelado'])->assertStatus(409);
-        $cancel = $this->as($admin)->postJson('/api/orders', ['customer_name' => 'Bob', 'customer_phone' => '098', 'items' => [['product_id' => $product->id, 'quantity' => 1]]])->assertCreated()->json('data.id');
+        $cancel = $this->as($admin)->postJson('/api/orders', ['customer_name' => 'Bob', 'customer_phone' => '098', 'payment_method' => 'efectivo', 'items' => [['product_id' => $product->id, 'quantity' => 1]]])->assertCreated()->json('data.id');
         $this->patchJson("/api/orders/$cancel/status", ['status' => 'cancelado'])->assertOk()->assertJsonPath('data.status', 'cancelado');
     }
 

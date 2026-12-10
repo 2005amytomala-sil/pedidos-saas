@@ -12,8 +12,15 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
     hasMore: false,
     menuRequestSequence: 0,
     quantities: {},
+    checkingStock: {},
+    stockErrors: {},
     customerName: '',
     customerPhone: '',
+    paymentMethod: 'efectivo',
+    receiptPaymentMethod: null,
+    receiptPaymentStatus: null,
+    trackingLoading: false,
+    trackingError: '',
     loading: true,
     loadingMore: false,
     sending: false,
@@ -105,8 +112,34 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
         return this.quantities[productId] || 0;
     },
 
-    changeQuantity(productId, amount) {
-        this.quantities[productId] = Math.max(0, this.quantity(productId) + amount);
+    async changeQuantity(productId, amount) {
+        const product = this.productCatalog[productId];
+        if (amount > 0 && product?.stock_status === 'agotado') return;
+        const quantity = Math.max(0, this.quantity(productId) + amount);
+        if (amount < 0 || quantity === 0) {
+            this.quantities[productId] = quantity;
+            return;
+        }
+        if (this.checkingStock[productId]) return;
+
+        this.checkingStock[productId] = true;
+        this.stockErrors[productId] = '';
+        try {
+            const params = new URLSearchParams({ product_id: String(productId), quantity: String(quantity) });
+            const response = await fetch(`/api/public/restaurants/${encodeURIComponent(this.slug)}/availability?${params}`, {
+                headers: { Accept: 'application/json' },
+            });
+            const payload = await response.json();
+            if (payload.stock_status && this.productCatalog[productId]) {
+                this.productCatalog[productId].stock_status = payload.stock_status;
+            }
+            if (!response.ok || !payload.can_order) throw new Error(payload.message || 'No hay unidades suficientes para esa cantidad.');
+            this.quantities[productId] = quantity;
+        } catch (error) {
+            this.stockErrors[productId] = error.message || 'No pudimos comprobar el inventario.';
+        } finally {
+            this.checkingStock[productId] = false;
+        }
     },
 
     get cartItems() {
@@ -120,6 +153,10 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
         return this.cartItems.reduce((sum, item) => sum + item.quantity, 0);
     },
 
+    get checkingAnyStock() {
+        return Object.values(this.checkingStock).some(Boolean);
+    },
+
     get estimatedTotal() {
         return this.cartItems.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0);
     },
@@ -129,7 +166,7 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
     },
 
     async submitOrder() {
-        if (this.cartItems.length === 0 || this.sending) return;
+        if (this.cartItems.length === 0 || this.sending || this.checkingAnyStock) return;
         this.sending = true;
         this.error = '';
         try {
@@ -139,6 +176,7 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
                 body: JSON.stringify({
                     customer_name: this.customerName,
                     customer_phone: this.customerPhone,
+                    payment_method: this.paymentMethod,
                     items: this.cartItems.map(({ id, quantity }) => ({ product_id: id, quantity })),
                 }),
             });
@@ -146,9 +184,18 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
             if (!response.ok) {
                 if (response.status === 422 && payload.errors) throw new Error(Object.values(payload.errors).flat().join(' '));
                 if (response.status === 429) throw new Error('Recibimos muchas solicitudes. Espera un momento e intentalo de nuevo.');
+                if (response.status === 409 && Number.isInteger(payload.product_id) && Number.isInteger(payload.available)) {
+                    this.quantities[payload.product_id] = Math.min(this.quantity(payload.product_id), payload.available);
+                    const product = this.productCatalog[payload.product_id];
+                    if (product) product.stock_status = payload.available === 0 ? 'agotado' : payload.available <= 5 ? 'ultimas_unidades' : 'disponible';
+                }
                 throw new Error(payload.message || 'No pudimos enviar tu pedido. Intentalo de nuevo.');
             }
             this.receipt = payload.order_number;
+            this.receiptPaymentMethod = payload.payment_method;
+            this.receiptPaymentStatus = payload.payment_status;
+            this.trackingError = '';
+            this.refreshPaymentStatus();
             this.quantities = {};
             this.cartOpen = false;
         } catch (error) {
@@ -158,10 +205,33 @@ Alpine.data('publicRestaurantMenu', (slug) => ({
         }
     },
 
+    async refreshPaymentStatus() {
+        if (!this.receipt || this.trackingLoading) return;
+        this.trackingLoading = true;
+        this.trackingError = '';
+        try {
+            const response = await fetch(`/api/public/restaurants/${encodeURIComponent(this.slug)}/orders/${encodeURIComponent(this.receipt)}`, {
+                headers: { Accept: 'application/json' },
+            });
+            const payload = await response.json();
+            if (!response.ok) throw new Error(payload.message || 'No pudimos consultar el pago.');
+            this.receiptPaymentMethod = payload.payment_method;
+            this.receiptPaymentStatus = payload.payment_status;
+        } catch (error) {
+            this.trackingError = error.message || 'No pudimos consultar el pago.';
+        } finally {
+            this.trackingLoading = false;
+        }
+    },
+
     startAnotherOrder() {
         this.receipt = null;
         this.customerName = '';
         this.customerPhone = '';
+        this.paymentMethod = 'efectivo';
+        this.receiptPaymentMethod = null;
+        this.receiptPaymentStatus = null;
+        this.trackingError = '';
         this.error = '';
     },
 }));

@@ -33,4 +33,9 @@ class Tenant extends Model
     {
         return $this->hasMany(OrderStatusHistory::class);
     }
+
+    public function stockMovements(): HasMany
+    {
+        return $this->hasMany(StockMovement::class);
+    }
 }

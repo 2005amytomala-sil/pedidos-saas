@@ -9,6 +9,7 @@ use App\Models\OrderItem;
 use App\Models\OrderStatusHistory;
 use App\Models\Product;
 use App\Models\Scopes\TenantScope;
+use App\Models\StockMovement;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -28,10 +29,10 @@ class RestaurantDemoSeeder extends Seeder
                 'employee' => ['name' => 'Empleado La Perla', 'email' => 'empleado@la-perla.test'],
                 'order_phone' => '+593990000001',
                 'products' => [
-                    'Ceviche de camarón' => ['description' => 'Camarón fresco con limón y cebolla.', 'price' => '8.50'],
-                    'Arroz marinero' => ['description' => 'Arroz con mariscos de la casa.', 'price' => '12.00'],
-                    'Encocado de pescado' => ['description' => 'Pescado en salsa de coco.', 'price' => '11.50'],
-                    'Ceviche mixto' => ['description' => 'Camarón y pescado con limón.', 'price' => '10.50'],
+                    'Ceviche de camarón' => ['description' => 'Camarón fresco con limón y cebolla.', 'price' => '8.50', 'stock' => null],
+                    'Arroz marinero' => ['description' => 'Arroz con mariscos de la casa.', 'price' => '12.00', 'stock' => 4],
+                    'Encocado de pescado' => ['description' => 'Pescado en salsa de coco.', 'price' => '11.50', 'stock' => 0],
+                    'Ceviche mixto' => ['description' => 'Camarón y pescado con limón.', 'price' => '10.50', 'stock' => 12],
                 ],
                 'order_items' => [
                     'Ceviche de camarón' => 2,
@@ -46,10 +47,10 @@ class RestaurantDemoSeeder extends Seeder
                 'employee' => ['name' => 'Empleado Don Mario', 'email' => 'empleado@don-mario.test'],
                 'order_phone' => '+593990000002',
                 'products' => [
-                    'Pizza Margarita' => ['description' => 'Tomate, mozzarella y albahaca.', 'price' => '9.00'],
-                    'Pizza Pepperoni' => ['description' => 'Mozzarella y pepperoni.', 'price' => '11.00'],
-                    'Pizza Hawaiana' => ['description' => 'Jamón y piña.', 'price' => '10.00'],
-                    'Lasaña de carne' => ['description' => 'Lasaña horneada de la casa.', 'price' => '12.50'],
+                    'Pizza Margarita' => ['description' => 'Tomate, mozzarella y albahaca.', 'price' => '9.00', 'stock' => null],
+                    'Pizza Pepperoni' => ['description' => 'Mozzarella y pepperoni.', 'price' => '11.00', 'stock' => 3],
+                    'Pizza Hawaiana' => ['description' => 'Jamón y piña.', 'price' => '10.00', 'stock' => 0],
+                    'Lasaña de carne' => ['description' => 'Lasaña horneada de la casa.', 'price' => '12.50', 'stock' => 15],
                 ],
                 'order_items' => [
                     'Pizza Pepperoni' => 1,
@@ -90,6 +91,7 @@ class RestaurantDemoSeeder extends Seeder
                             'description' => $details['description'],
                             'price' => $details['price'],
                             'available' => true,
+                            'stock' => $details['stock'],
                         ],
                     );
                 }
@@ -100,6 +102,11 @@ class RestaurantDemoSeeder extends Seeder
                         'customer_name' => 'Cliente de prueba',
                         'status' => OrderStatus::Recibido,
                         'total' => '0.00',
+                        'payment_method' => 'efectivo',
+                        'payment_status' => 'pendiente',
+                        'paid_at' => null,
+                        'payment_reference' => null,
+                        'payment_confirmed_by' => null,
                     ],
                 );
                 if ($order->public_number === null) {
@@ -108,6 +115,9 @@ class RestaurantDemoSeeder extends Seeder
 
                 // Rebuild this demo order's lines so repeated seeding stays deterministic.
                 OrderItem::withoutGlobalScope(TenantScope::class)
+                    ->where('order_id', $order->id)
+                    ->delete();
+                StockMovement::withoutGlobalScope(TenantScope::class)
                     ->where('order_id', $order->id)
                     ->delete();
                 $totalCents = 0;
@@ -120,6 +130,16 @@ class RestaurantDemoSeeder extends Seeder
                         'product_id' => $product->id,
                         'quantity' => $quantity,
                         'unit_price' => $product->price,
+                    ]);
+                    StockMovement::withoutGlobalScope(TenantScope::class)->create([
+                        'tenant_id' => $tenant->id,
+                        'product_id' => $product->id,
+                        'order_id' => $order->id,
+                        'user_id' => null,
+                        'tipo' => 'venta',
+                        'cantidad' => -$quantity,
+                        'stock_resultante' => $product->stock,
+                        'fecha' => $order->created_at,
                     ]);
 
                     $totalCents += (int) round((float) $product->price * 100) * $quantity;

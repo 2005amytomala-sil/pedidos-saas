@@ -51,6 +51,10 @@
                     <h2 class="mt-2 text-3xl font-black">¡Gracias!</h2>
                     <p class="mt-3 text-slate-600">Tu número de pedido es</p>
                     <p class="mt-2 text-2xl font-black tracking-widest" style="color: var(--brand)" x-text="receipt"></p>
+                    <p class="mt-4 font-semibold" x-text="`Método: ${receiptPaymentMethod === 'transferencia' ? 'Transferencia' : 'Efectivo'}`"></p>
+                    <p class="mt-1 text-sm text-slate-600" x-text="`Estado del pago: ${receiptPaymentStatus === 'pagado' ? 'Pagado' : receiptPaymentStatus === 'reembolsado' ? 'Reembolsado' : 'Pendiente'}`"></p>
+                    <p x-show="trackingError" class="mt-2 text-sm text-amber-800" x-text="trackingError"></p>
+                    <button type="button" @click="refreshPaymentStatus()" :disabled="trackingLoading" class="mt-3 text-sm font-bold underline underline-offset-4 disabled:opacity-60" style="color: var(--brand)" x-text="trackingLoading ? 'Consultando…' : 'Actualizar estado del pago'"></button>
                     <button type="button" @click="startAnotherOrder()" class="mt-7 w-full rounded-xl px-5 py-3 font-bold text-white transition hover:brightness-110 sm:w-auto" style="background-color: var(--brand)">Hacer otro pedido</button>
                 </section>
             </template>
@@ -89,6 +93,8 @@
                                     <div class="flex flex-wrap justify-end gap-2">
                                         <span class="rounded-full bg-[var(--page)] px-2.5 py-1 text-xs font-bold" style="color: var(--brand)" x-text="product.category"></span>
                                         <span class="rounded-full px-3 py-1 text-sm font-extrabold" style="background-color: var(--page); color: var(--brand)" x-text="money(Number(product.price))"></span>
+                                        <span x-show="product.stock_status === 'agotado'" class="rounded-full bg-red-100 px-2.5 py-1 text-xs font-bold text-red-800">Agotado</span>
+                                        <span x-show="product.stock_status === 'ultimas_unidades'" class="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">Últimas unidades</span>
                                     </div>
                                 </div>
                                 <h3 class="text-lg font-bold leading-snug" x-text="product.name"></h3>
@@ -98,11 +104,12 @@
                                     <template x-if="!staffMode">
                                         <div class="flex w-full items-center justify-between">
                                             <span class="text-sm font-semibold text-slate-600" x-show="quantity(product.id) > 0" x-text="`En carrito: ${quantity(product.id)}`"></span>
-                                            <span x-show="quantity(product.id) === 0" class="text-sm text-slate-400">Disponible</span>
-                                            <button type="button" @click="changeQuantity(product.id, 1)" class="ml-auto rounded-lg px-4 py-2 text-sm font-bold text-white transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-offset-2" style="background-color: var(--brand)" :aria-label="`Agregar ${product.name} al carrito`">Agregar +</button>
+                                            <span x-show="quantity(product.id) === 0 && product.stock_status !== 'agotado'" class="text-sm text-slate-400">Disponible</span>
+                                            <button type="button" @click="changeQuantity(product.id, 1)" :disabled="checkingStock[product.id] || product.stock_status === 'agotado'" class="ml-auto rounded-lg px-4 py-2 text-sm font-bold text-white transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70" :style="product.stock_status === 'agotado' ? 'background-color: #64748b' : 'background-color: var(--brand)'" :aria-label="product.stock_status === 'agotado' ? `${product.name} agotado` : `Agregar ${product.name} al carrito`" x-text="product.stock_status === 'agotado' ? 'Agotado' : checkingStock[product.id] ? 'Comprobando…' : 'Agregar +'"></button>
                                         </div>
                                     </template>
                                 </div>
+                                <p x-show="!staffMode && stockErrors[product.id]" x-cloak class="mt-2 text-right text-sm font-semibold text-red-700" role="alert" x-text="stockErrors[product.id]"></p>
                             </article>
                         </template>
                     </div>
@@ -153,6 +160,17 @@
                     </div>
                     <p class="mb-4 text-xs leading-5 text-slate-500">El total final se confirma al recibir el pedido.</p>
 
+                    <fieldset class="mb-4 space-y-2">
+                        <legend class="mb-2 text-sm font-bold">Método de pago</legend>
+                        <label class="flex items-center gap-2 rounded-lg bg-[var(--page)] p-3 text-sm font-semibold">
+                            <input type="radio" x-model="paymentMethod" value="efectivo" class="accent-[var(--brand)]">
+                            Efectivo al recibir
+                        </label>
+                        <label class="flex items-center gap-2 rounded-lg bg-[var(--page)] p-3 text-sm font-semibold">
+                            <input type="radio" x-model="paymentMethod" value="transferencia" class="accent-[var(--brand)]">
+                            Transferencia
+                        </label>
+                    </fieldset>
                     <form @submit.prevent="submitOrder()" class="space-y-3">
                         <label class="block text-sm font-semibold" for="customer-name">Tu nombre
                             <input id="customer-name" x-model.trim="customerName" required maxlength="255" autocomplete="name" class="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-base font-normal outline-none transition placeholder:text-slate-400 focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15" placeholder="¿Cómo te llamas?">
@@ -160,7 +178,7 @@
                         <label class="block text-sm font-semibold" for="customer-phone">Teléfono
                             <input id="customer-phone" x-model.trim="customerPhone" required maxlength="30" autocomplete="tel" type="tel" class="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-base font-normal outline-none transition placeholder:text-slate-400 focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15" placeholder="Tu número de contacto">
                         </label>
-                        <button type="submit" :disabled="cartItems.length === 0 || sending || loading" class="flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3.5 font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50" style="background-color: var(--brand)">
+                        <button type="submit" :disabled="cartItems.length === 0 || sending || loading || checkingAnyStock" class="flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3.5 font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50" style="background-color: var(--brand)">
                             <span x-show="sending" class="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white"></span>
                             <span x-text="sending ? 'Enviando pedido…' : 'Enviar pedido'"></span>
                         </button>
