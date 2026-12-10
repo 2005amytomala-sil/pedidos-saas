@@ -27,13 +27,15 @@ class ProductIsolationTest extends TestCase
             ->getJson('/api/products')
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.name', 'Ceviche');
+            ->assertJsonPath('data.0.name', 'Ceviche')
+            ->assertJsonPath('data.0.image_url', null);
 
         $this->withToken(auth('api')->login($restaurantB['user']))
             ->getJson('/api/products')
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.name', 'Pizza');
+            ->assertJsonPath('data.0.name', 'Pizza')
+            ->assertJsonPath('data.0.image_url', null);
 
         $this->withToken(auth('api')->login($restaurantB['user']))
             ->getJson('/api/products/'.$restaurantB['product']->id)

@@ -5,7 +5,10 @@
 @section('content')
 <main x-data="staffLogin()" class="grid min-h-screen lg:grid-cols-2">
     <section class="relative hidden flex-col justify-between overflow-hidden p-10 text-white lg:flex" style="background-color: var(--brand)">
-        <a href="/" class="text-lg font-black tracking-wide">PEDIDOS SAAS</a>
+        <div class="flex flex-col items-start gap-3">
+            <a href="/" class="text-lg font-black tracking-wide">PEDIDOS SAAS</a>
+            <a href="/" class="text-sm font-bold text-white/90 underline-offset-4 hover:text-white hover:underline">← Volver a restaurantes</a>
+        </div>
         <div class="relative z-10 max-w-lg">
             <p class="mb-3 text-sm font-bold uppercase tracking-[0.2em] text-white/80">Portal del restaurante</p>
             <h1 class="text-5xl font-black leading-tight">Tu equipo, tus pedidos, en un solo lugar.</h1>
@@ -17,7 +20,9 @@
 
     <section class="flex items-center justify-center px-5 py-12 sm:px-10">
         <div class="w-full max-w-md">
-            <a href="/" class="mb-12 inline-flex items-center gap-2 text-sm font-bold text-slate-500 hover:text-slate-800 lg:hidden">← Inicio</a>
+            <nav class="mb-8 flex flex-wrap gap-x-5 gap-y-2 lg:hidden" aria-label="Volver">
+                <a href="/" class="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-slate-900">← Volver a restaurantes</a>
+            </nav>
             <div class="mb-8">
                 <p class="text-sm font-bold uppercase tracking-[0.18em]" style="color: var(--brand)">Bienvenido</p>
                 <h2 class="mt-2 text-3xl font-black tracking-tight">Inicia sesión</h2>

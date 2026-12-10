@@ -99,3 +99,17 @@
 - [x] Seeder ejecutado dos veces en pedidos_saas_test; conteos iguales: 2 tenants, 8 productos, 2 pedidos y 4 movimientos.
 - [x] Suite completa y build Vite aprobados. La concurrencia simultanea no se ejecutó; se implementaron bloqueos de filas por id ascendente.
 - [ ] Verificacion visual en navegador pendiente; pruebas feature cubren el HTML/API y Vite compila.
+
+## Paso 8B-2: idempotencia y rutas REST en español
+
+- [x] Clave opcional validada entre 8 y 128 caracteres; persistencia de ruta, hash, respuesta, pedido y vencimiento de 24 horas con índice único `(tenant_id, route, key)`.
+- [x] POST público y autenticado: replay de la misma respuesta sin crear pedido ni descontar stock; payload diferente da 422; errores de validación/stock no guardan clave.
+- [x] Pruebas de tenant independiente, dos claves diferentes, alias español/inglés y limpieza con `Prunable`, ejecutadas por la suite sobre `pedidos_saas_test`.
+- [x] Limpieza manual mediante `idempotency:prune`; la entrada diaria del scheduler está definida, pero el contenedor no ejecuta un proceso scheduler automáticamente.
+- [x] El menú reutiliza la clave tras error de red, la renueva tras éxito y desactiva el envío mientras espera; el comportamiento ya estaba implementado.
+- [x] `apiResource` en español para crear/listar/detallar; rutas `PUT .../estado` (`estado`) y `POST .../pago`, con middleware y Actions compartidos. Las rutas en inglés se conservan.
+- [x] Estado repetido: 200 sin duplicar historial; aislamiento 404, salto inválido 409 y pago repetible comprobados en pruebas.
+- [x] README documenta tabla de equivalencias, semántica, ejemplos PowerShell y compatibilidad.
+- [x] Suite completa: 55 pruebas y 388 aserciones; Vite build aprobado.
+- [ ] Concurrencia real de POST simultáneos no ejecutada en esta verificación; el índice único PostgreSQL y el manejo de conflicto están implementados, y el cambio de estado bloquea la fila.
+- [ ] Migración no aplicada a `pedidos_saas`; la migración se aplicó al ejecutar la suite contra `pedidos_saas_test`.

@@ -88,8 +88,11 @@
                     <div class="grid gap-4 sm:grid-cols-2">
                         <template x-for="product in products" :key="product.id">
                             <article class="flex min-h-48 flex-col rounded-2xl bg-[var(--surface)] p-5 shadow-sm ring-1 ring-black/5 transition hover:-translate-y-0.5 hover:shadow-md">
+                                <div class="mb-4 aspect-[4/3] overflow-hidden rounded-xl bg-[var(--page)]">
+                                    <img x-show="product.image_url" :src="product.image_url" :alt="product.name" loading="lazy" @@error="product.image_url = null" class="size-full object-cover">
+                                    <span x-show="!product.image_url" class="grid size-full place-items-center text-4xl" aria-hidden="true">🍽</span>
+                                </div>
                                 <div class="mb-4 flex items-start justify-between gap-3">
-                                    <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--page)] text-xl" aria-hidden="true">🍽</span>
                                     <div class="flex flex-wrap justify-end gap-2">
                                         <span class="rounded-full bg-[var(--page)] px-2.5 py-1 text-xs font-bold" style="color: var(--brand)" x-text="product.category"></span>
                                         <span class="rounded-full px-3 py-1 text-sm font-extrabold" style="background-color: var(--page); color: var(--brand)" x-text="money(Number(product.price))"></span>

@@ -314,3 +314,88 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:8000/api/orders/$cancelId/
 Invoke-RestMethod -Method Patch -Uri "http://localhost:8000/api/orders/$cancelId/status" `
   -Headers $headers -ContentType 'application/json' -Body (@{ status = 'cancelado' } | ConvertTo-Json)
 ```
+
+## Paso 8B-2: idempotencia y rutas REST en español
+
+Las rutas en español son las principales para integraciones nuevas; las rutas
+inglesas se mantienen para no romper el frontend existente. Todas reutilizan el
+mismo controlador, Actions, Resources y middleware JWT + tenant. Crear/listar/ver
+y actualizar estados permite admin y empleado del restaurante; cancelar requiere
+admin. Un pedido ajeno responde 404.
+
+| Operación principal en español | Ruta de compatibilidad en inglés | Uso |
+|---|---|---|
+| `POST /api/pedidos` | `POST /api/orders` | Crear pedido autenticado |
+| `GET /api/pedidos` | `GET /api/orders` | Listar pedidos del tenant |
+| `GET /api/pedidos/{pedido}` | `GET /api/orders/{order}` | Ver pedido |
+| `PUT /api/pedidos/{pedido}/estado` | `PATCH /api/orders/{order}/status` | Cambiar estado; en español recibe `estado` |
+| `POST /api/pedidos/{pedido}/pago` | `POST /api/orders/{order}/payment` | Registrar pago, repetible sin cambiar el primer registro |
+
+Los dos POST aceptan el encabezado opcional `Idempotency-Key`. Con la misma
+clave (8–128 caracteres) dentro del mismo tenant y ruta lógica y el mismo payload
+normalizado, el servidor devuelve el código y cuerpo guardados, añade
+`Idempotent-Replayed: true` y no vuelve a crear el pedido ni a descontar stock.
+También se emite `Idempotent-Replay: true` por compatibilidad. La misma clave con
+otro contenido responde 422. Errores de validación o de stock no consumen la
+clave. El índice único de PostgreSQL es `(tenant_id, route, key)`; la inserción y
+la respuesta exitosa se guardan en una transacción. Las claves vencen a las 24
+horas. La poda usa Eloquent `Prunable`; el comando manual es:
+
+```powershell
+docker compose exec -T app php artisan idempotency:prune
+```
+
+La tarea diaria está registrada en el scheduler de Laravel. El contenedor actual
+no ejecuta un proceso de scheduler, por lo que para automatizarla hay que correr
+`php artisan schedule:work` o configurar cron que invoque `schedule:run` cada minuto.
+
+Ejemplo de replay autenticado desde PowerShell (usa un producto existente):
+
+```powershell
+$idempotencyKey = [guid]::NewGuid().ToString()
+$orderHeaders = $headers.Clone()
+$orderHeaders['Idempotency-Key'] = $idempotencyKey
+$orderBody = @{
+  customer_name = 'Ana'
+  customer_phone = '0991234567'
+  payment_method = 'efectivo'
+  items = @(@{ product_id = 1; quantity = 1 })
+} | ConvertTo-Json -Depth 5
+$first = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/orders `
+  -Headers $orderHeaders -ContentType 'application/json' -Body $orderBody
+$replay = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/orders `
+  -Headers $orderHeaders -ContentType 'application/json' -Body $orderBody
+```
+
+La segunda llamada devuelve el mismo pedido y no descuenta stock otra vez.
+
+La normalización combina líneas repetidas del mismo producto y las ordena. El
+canal público y el autenticado tienen ámbitos separados para evitar que un
+replay público reciba una respuesta privada. Los alias español e inglés del
+pedido autenticado comparten el mismo ámbito. El menú genera un UUID por intento,
+conserva esa clave si falla la red, desactiva el botón mientras envía y la
+descarta tras recibir éxito.
+
+`PUT /api/pedidos/{pedido}/estado` recibe `{"estado":"confirmado"}`; el alias
+inglés `PATCH /api/orders/{order}/status` recibe `{"status":"confirmado"}`.
+Repetir el estado actual devuelve 200 sin añadir historial, restituir stock ni
+reembolsar otra vez. La transición bloquea la fila del pedido. Un salto inválido devuelve
+409; cancelar sigue siendo exclusivo del admin. Equivalencia del caso: `pendiente`
+→ `recibido`, `pagado` → `confirmado` (aceptación operativa, el pago se confirma
+aparte), `procesando` → `en_preparacion`, `enviado` → `listo` y después
+`entregado`, `cancelado` → `cancelado`. Transferencia requiere pago antes de
+preparar; efectivo antes de entregar. Cancelar repone el stock una vez y marca
+reembolsado un pago que ya estaba pagado.
+
+Ejemplo PowerShell para enviar el mismo pedido dos veces con la misma clave y
+cambiar su estado por el endpoint español:
+
+```powershell
+$key = [guid]::NewGuid().ToString()
+$headers['Idempotency-Key'] = $key
+$body = @{ customer_name = 'Ana'; customer_phone = '0991234567'; payment_method = 'efectivo'; items = @(@{ product_id = 1; quantity = 1 }) } | ConvertTo-Json -Depth 5
+$first = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/pedidos -Headers $headers -ContentType 'application/json' -Body $body
+$replay = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/pedidos -Headers $headers -ContentType 'application/json' -Body $body
+$id = $first.data.id
+Invoke-RestMethod -Method Put -Uri "http://localhost:8000/api/pedidos/$id/estado" -Headers $headers -ContentType 'application/json' -Body (@{ estado = 'confirmado' } | ConvertTo-Json)
+```

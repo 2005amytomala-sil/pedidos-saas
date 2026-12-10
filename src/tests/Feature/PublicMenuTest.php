@@ -49,7 +49,21 @@ class PublicMenuTest extends TestCase
             ->assertJsonPath('categories.0', 'Otros')
             ->assertJsonCount(1, 'products')
             ->assertJsonPath('products.0.id', $available->id)
+            ->assertJsonPath('products.0.image_url', null)
             ->assertJsonMissingPath('products.0.tenant_id');
+    }
+
+    public function test_public_menu_resolves_normalized_product_images_and_uses_null_when_missing(): void
+    {
+        $tenant = $this->restaurant();
+        $withImage = $this->product($tenant, 'Arroz marinero');
+        $withoutImage = $this->product($tenant, 'Producto sin imagen');
+
+        $menu = $this->getJson('/api/public/restaurants/la-perla/menu')->assertOk();
+        $productsById = collect($menu->json('products'))->keyBy('id');
+
+        $this->assertStringEndsWith('/images/restaurants/arroz-marinero.jpg', $productsById[$withImage->id]['image_url']);
+        $this->assertNull($productsById[$withoutImage->id]['image_url']);
     }
 
     public function test_public_menu_filters_by_category_and_search_and_paginates(): void
@@ -173,6 +187,8 @@ class PublicMenuTest extends TestCase
             ->assertOk()
             ->assertSee('La Perla')
             ->assertSee('Don Mario')
+            ->assertSee('flex flex-wrap justify-center', false)
+            ->assertSee('max-w-2xl text-center', false)
             ->assertSee('/panel/login', false);
     }
 }
