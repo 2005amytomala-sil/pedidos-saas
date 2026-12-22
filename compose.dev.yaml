@@ -60,8 +60,11 @@ services:
 
   db:
     ports:
-      # Para un cliente gráfico (DBeaver, pgAdmin). Por defecto 5434 para no
-      # chocar con el stack heredado, que publica 5433.
+      # SOLO DESARROLLO. Para un cliente gráfico (DBeaver, pgAdmin). Solo en
+      # 127.0.0.1 (nunca 0.0.0.0) y por defecto 5434 para no chocar con el stack
+      # heredado, que publica 5433. El perfil endurecido (compose.yaml solo) no
+      # publica la BD: scripts/verificar-puertos.ps1 debe dar 5434 "cerrado".
+      # Redis no se publica ni siquiera en desarrollo.
       - "127.0.0.1:${DEV_DB_PORT:-5434}:5432"
 
 networks:
