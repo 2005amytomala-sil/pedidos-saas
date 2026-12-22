@@ -717,9 +717,11 @@ docker compose -f compose.yaml stats --no-stream --format "table {{.Name}}\t{{.C
   debería levantar los contenedores que no se pararon a mano; no probado). La muerte abrupta del
   proceso sí se probó con SIGKILL desde la VM (sección 5.3.1), que es lo que hace el núcleo en
   un OOM, pero no se provocó un OOM de verdad.
-- La prueba `sigkill-host-worker` **dentro del script**: se verificaron su sintaxis y la consulta
-  de cola vacía, pero el SIGKILL se ejecutó una sola vez con el comando manual de la sección 5.3.1
-  (autorizado una vez); la versión del script usa los mismos comandos y no se ha vuelto a ejecutar.
+- ~~La prueba `sigkill-host-worker` dentro del script, sin ejecutar~~ **Corregido (2026-12-22): sí
+  se ejecutó y dio OK** (2026-12-22 01:17:57; captura `evidencias/fase_4/Captura de pantalla
+  2026-12-22 011954.png`, con su continuación en `sigkill-host-worker-ok.png`): cola vacía,
+  `SIGKILL enviado` al PID que ejecutaba `queue:work`, evento `die` con salida 137, `RestartCount`
+  1 → 2, running en 2,4 s, healthy en 4,7 s, `RESULTADO: OK`, `exit=0`.
 - `docker kill` a `db` (excluido a propósito; disponible en el script como `kill-db`).
 - `scripts/probar-resiliencia.ps1` en PowerShell 7 (solo se ejecutó en Windows PowerShell 5.1).
 - La mejora de capacidades para db y redis (sección 6) y el latido del worker (sección 1.2).

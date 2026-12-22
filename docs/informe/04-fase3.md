@@ -249,6 +249,13 @@ Guárdala en `docs/informe/evidencias/fase_3/`. Son comandos de **Windows PowerS
 **No captures** `docker compose config` sin `--quiet`, ni `docker inspect` completo (con
 `Config.Env` muestra las contraseñas): usa siempre los `--format` de abajo.
 
+> **Nota (2026-12-22):** `docker-compose.yml` se retiró en el cierre
+> ([06-cierre.md](06-cierre.md), sección 3), así que los comandos `docker compose -f
+> docker-compose.yml ...` de E1 y E2 ya no funcionan. Los contenedores antiguos
+> (`pedidos-saas-app-1`, `-queue-1`, `-vite-1`, `-db-1`) **siguen existiendo** en estado `Exited`
+> y conservan su configuración: `docker start pedidos-saas-db-1` volvería a abrir el 5433 en
+> `0.0.0.0`. Para ver su estado: `docker ps -a --filter "label=com.docker.compose.project=pedidos-saas"`.
+
 **E1. "Antes": stack heredado** (solo si lo vuelves a arrancar para la captura; después, detenlo de nuevo)
 
 ```powershell
@@ -355,6 +362,8 @@ Como los cambios en los compose son solo comentarios, no hace falta recrear ning
   volúmenes conservados. Se vuelve a arrancar con `docker compose -f docker-compose.yml start`.
   Si lo arrancas, el 5433 volverá a estar abierto en `0.0.0.0`: H5 sigue presente en ese stack
   hasta que se retire `docker-compose.yml` (propuesta pendiente desde la Fase 1, sección 4.4).
+- **Actualización (2026-12-22):** `docker-compose.yml` se retiró en el cierre. Los contenedores
+  antiguos siguen `Exited` y no se borraron; arrancarlos a mano (`docker start`) reabriría el 5433.
 
 ## 8. No verificado
 

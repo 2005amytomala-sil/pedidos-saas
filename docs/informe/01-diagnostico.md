@@ -8,6 +8,11 @@ Alcance: solo lectura. No se cambió código ni configuración, no se hizo build
 y no se ejecutó ninguna operación de Git que modifique algo. Los secretos se nombran
 por variable y nunca por su valor.
 
+> **Nota posterior (2026-12-22):** este documento es la foto del estado "Antes" y no se ha
+> reescrito. `docker-compose.yml`, `dockerfile` (raíz), `docker/app/Dockerfile` y
+> `docker/app/start.sh` ya no existen en el repositorio: los dos últimos se retiraron en la Fase 2
+> y los otros dos en el cierre ([06-cierre.md](06-cierre.md), sección 3).
+
 Archivos revisados: `docker-compose.yml`, `dockerfile` (raíz), `docker/app/Dockerfile`,
 `docker/app/start.sh`, `.dockerignore`, `.gitignore`, `src/.gitignore`,
 `src/.env.example`, `README.md`, `requerimientos.md`, `src/bootstrap/app.php`,

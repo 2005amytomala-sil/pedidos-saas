@@ -2,7 +2,7 @@
 
 ## Paso 2: entorno base
 
-- [x] Crear `docker-compose.yml` con PHP 8.4, PostgreSQL 16, volúmenes, puertos y healthcheck.
+- [x] Crear `docker-compose.yml` con PHP 8.4, PostgreSQL 16, volúmenes, puertos y healthcheck. (Sustituido por `compose.yaml` + `compose.dev.yaml`; `docker-compose.yml` se retiró en el cierre, ver `docs/informe/06-cierre.md`.)
 - [x] Crear Laravel 13 dentro de contenedores, sin PHP ni Composer en Windows.
 - [x] Configurar `.env` para PostgreSQL, generar `APP_KEY` y ejecutar migraciones.
 - [x] Mantener el proyecto solo API, sin Breeze, Sanctum ni frontend.

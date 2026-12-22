@@ -98,6 +98,10 @@ Para manejar tu stack heredado (proyecto `pedidos-saas`, con tu base de desarrol
 docker compose -f docker-compose.yml ps
 ```
 
+> **Ya no aplica (2026-12-22):** `docker-compose.yml` se retiró en el cierre
+> ([06-cierre.md](06-cierre.md), sección 3). Ahora `docker compose` sin `-f` usa `compose.yaml`
+> sin avisos.
+
 ### 4.2 El perfil de desarrollo arranca con una base vacía
 
 `compose.dev.yaml` usa el proyecto `pedidos-saas-dev`, así que crea `pedidos-saas-dev_postgres_data`
@@ -201,11 +205,19 @@ $old = (Select-String -Path docker-compose.yml -Pattern 'POSTGRES_PASSWORD:\s*(\
 Remove-Variable old
 ```
 
+> **Ya no aplica (2026-12-22):** las tres últimas líneas leían la contraseña heredada de
+> `docker-compose.yml`, que se retiró en el cierre. El recuento se hizo en esta fase (0
+> coincidencias, sección 7). El valor sigue en el historial de Git (ver 4.3).
+
 **E6. Fines de línea**
 
 ```powershell
 git check-attr eol -- docker/app/start.sh docker/php/entrypoint.sh   # esperado: eol: lf
 ```
+
+> **Nota (2026-12-22):** `docker/app/start.sh` se borró en la Fase 2. `git check-attr` sigue
+> respondiendo según `.gitattributes` aunque el archivo no exista; lo que importa hoy es
+> `docker/php/entrypoint.sh`.
 
 **E7. Pendiente para el primer `up` (Fase 2):** `docker network ls` y `docker volume ls` filtrando
 por `pedidos-saas-hardened` (redes y volúmenes propios, y `pedidos-saas_postgres_data` intacto).
