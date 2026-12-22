@@ -14,7 +14,9 @@
 # - Imagen: docker/php/Dockerfile (multietapa, FrankenPHP Alpine, usuario appuser).
 #   La construye SOLO la api; worker y scheduler reutilizan la misma etiqueta.
 #
-# Marcas pendientes:  TODO(F3) puertos/red · TODO(F4) healthchecks, restart y resiliencia
+# Puertos y red verificados en la Fase 3 (docs/informe/04-fase3.md,
+# scripts/verificar-puertos.ps1).
+# Marcas pendientes:  TODO(F4) healthchecks, restart y resiliencia
 # =============================================================================
 name: pedidos-saas-hardened
 
@@ -84,7 +86,8 @@ services:
     # la api, nunca fresh), siembra datos demo solo si SEED_DEMO=true y la BD
     # está vacía, y arranca FrankenPHP (modo clásico) en el 8080 como appuser.
     ports:
-      # TODO(F3): comprobar desde Windows que solo este puerto responde.
+      # ÚNICO puerto publicado del perfil, solo en loopback (no se ve desde la
+      # red local). Verificado en F3: responde 200 en 127.0.0.1 y localhost.
       - "127.0.0.1:${APP_PORT:-8080}:8080"
     volumes:
       - app_storage:/var/www/html/storage
@@ -161,7 +164,8 @@ services:
       retries: 10
       start_period: 5s
     # TODO(F4): restart: unless-stopped.
-    # TODO(F3): verificar con Test-NetConnection que 5432/5433 están cerrados en el host.
+    # Sin "ports" a propósito: "expose" solo documenta el puerto dentro de la red
+    # backend; no publica nada. Verificado en F3: 5432/5433/5434 cerrados en el host.
 
   # ---------------------------------------------------------------------------
   # Redis: colas + caché, con contraseña y persistencia AOF.
@@ -172,8 +176,10 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env}
     # "$$" evita que Compose interpole: la variable la expande el shell del
     # contenedor, así la contraseña no queda escrita en este archivo.
-    # TODO(F3): la contraseña sigue visible en la lista de procesos del contenedor;
-    # evaluar pasarla en un archivo de configuración generado al arrancar.
+    # Verificado en F3: redis-server reescribe su título de proceso ("redis-server
+    # *:6379"), así que la contraseña no aparece en ps ni en /proc/1/cmdline.
+    # PENDIENTE (04-fase3.md, H26): con "sh -c" el entrypoint oficial no baja a
+    # usuario redis y redis-server corre como root. Propuesta sin aplicar en el informe.
     command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
     expose:
       - "6379"
@@ -182,7 +188,7 @@ services:
     networks:
       - backend
     # TODO(F4): healthcheck (redis-cli ping con REDISCLI_AUTH) y restart: unless-stopped.
-    # TODO(F3): verificar con Test-NetConnection que 6379 está cerrado en el host.
+    # Sin "ports" a propósito (solo red backend). Verificado en F3: 6379 cerrado en el host.
 
 networks:
   # La API publica su puerto desde esta red (con salida a Internet).
