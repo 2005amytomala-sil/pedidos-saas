@@ -1,0 +1,49 @@
+# =============================================================================
+# pedidos-saas · FrankenPHP (Caddy) para la API (Fase 2)
+#
+# - Modo CLÁSICO: no hay directiva "worker", así que cada petición arranca
+#   Laravel desde cero y ningún estado (p. ej. TenantContext) pasa de una
+#   petición a otra ni de un tenant a otro.
+# - HTTP simple en el 8080 (sin root, sin capacidades). El TLS, si hace falta,
+#   lo pone un proxy delante.
+# - Logs (de Caddy y de PHP) a stderr: "docker compose logs api".
+# =============================================================================
+{
+	# Sin API de administración (puerto 2019) ni configuración autoguardada.
+	admin off
+	persist_config off
+	auto_https off
+
+	frankenphp
+
+	log {
+		output stderr
+		level INFO
+	}
+}
+
+:8080 {
+	root * /var/www/html/public
+
+	encode zstd br gzip
+
+	# No anunciar el software del servidor.
+	header {
+		-Server
+		-X-Powered-By
+	}
+
+	# Coherente con post_max_size de php.ini.
+	request_body {
+		max_size 8MB
+	}
+
+	# Log de acceso a stderr. Caddy oculta por defecto los encabezados
+	# Authorization y Cookie (el JWT no aparece en los logs).
+	log {
+		output stderr
+	}
+
+	# Sirve los archivos estáticos de public/ y manda el resto a index.php.
+	php_server
+}

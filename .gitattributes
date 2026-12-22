@@ -1,0 +1,7 @@
+# Archivos que se ejecutan o se leen dentro de contenedores Linux: siempre LF,
+# aunque se editen en Windows. Un .sh con CRLF falla con "/bin/sh^M: not found".
+*.sh          text eol=lf
+Dockerfile    text eol=lf
+Caddyfile     text eol=lf
+*.ini         text eol=lf
+*.conf        text eol=lf

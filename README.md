@@ -2,6 +2,89 @@
 
 Backend API-first para pedidos en línea de restaurantes, desarrollado con Laravel.
 
+## Arquitectura y despliegue con Docker (borrador · Fase 1)
+
+> **Estado:** borrador. La estructura de Compose está lista, pero la imagen
+> `docker/php/Dockerfile` se crea en la Fase 2: hasta entonces `docker compose up`
+> del perfil endurecido **no funciona**. Las secciones siguientes ("Instalación
+> desde cero" y posteriores) describen el stack heredado (`docker-compose.yml`).
+
+### Perfiles
+
+| Archivo | Proyecto Compose | Para qué |
+|---|---|---|
+| `compose.yaml` | `pedidos-saas-hardened` | Perfil endurecido: sin código montado, sin Vite, solo la API publicada |
+| `compose.yaml` + `compose.dev.yaml` | `pedidos-saas-dev` | Desarrollo: monta `./src`, añade Vite y PostgreSQL en `127.0.0.1` |
+| `docker-compose.yml` (heredado) | `pedidos-saas` | Stack anterior; se retirará con aprobación |
+
+Cada perfil tiene **volúmenes propios** (`<proyecto>_postgres_data`, etc.).
+La base de desarrollo heredada `pedidos-saas_postgres_data` no se usa ni se toca.
+
+### Servicios y red
+
+```
+           Host Windows
+                │
+        127.0.0.1:${APP_PORT:-8080}        ← único puerto publicado
+                │
+ ┌──────────────┼───────────── red frontend (bridge) ─────────────┐
+ │        ┌─────▼─────┐                                            │
+ │        │   api     │ FrankenPHP (modo clásico) :8080            │
+ │        └─────┬─────┘                                            │
+ └──────────────┼────────────────────────────────────────────────┘
+ ┌──────────────┼─────── red backend (internal: true, sin Internet) ─┐
+ │   ┌────────┐ │ ┌───────────┐                                      │
+ │   │ worker │ │ │ scheduler │   queue:work redis / schedule:work   │
+ │   └───┬────┘ │ └─────┬─────┘                                      │
+ │       ▼      ▼       ▼                                            │
+ │   ┌──────────────┐  ┌──────────────┐                              │
+ │   │ db :5432     │  │ redis :6379  │   solo "expose", sin puertos │
+ │   │ postgres:16  │  │ AOF + pass   │   en el host                 │
+ │   └──────────────┘  └──────────────┘                              │
+ └───────────────────────────────────────────────────────────────────┘
+```
+
+| Servicio | Imagen | Redes | Puerto en el host | Volúmenes |
+|---|---|---|---|---|
+| `api` | `docker/php/Dockerfile` (Fase 2) | frontend, backend | `127.0.0.1:${APP_PORT:-8080}` → 8080 | `app_storage`, `app_keys` |
+| `worker` | la misma | backend | ninguno | `app_storage`, `app_keys` (solo lectura) |
+| `scheduler` | la misma | backend | ninguno | `app_storage`, `app_keys` (solo lectura) |
+| `db` | `postgres:16-alpine` | backend | ninguno | `postgres_data` |
+| `redis` | `redis:7.4-alpine` | backend | ninguno | `redis_data` |
+
+En desarrollo (`compose.dev.yaml`) se añaden `vite` en `127.0.0.1:${VITE_PORT:-5173}`
+y PostgreSQL en `127.0.0.1:${DEV_DB_PORT:-5434}` (5434 para no chocar con el 5433 del stack heredado).
+
+Los comprobantes de pedido se generan como **HTML imprimible** (no PDF) en
+`storage/app/private/receipts/`; el worker los escribe y la API los lee del volumen `app_storage`.
+
+### Configuración (`.env`)
+
+Un único `.env` en la raíz, copiado de `.env.example`. Compose lo usa para
+interpolar `compose.yaml` y como `env_file` de api, worker y scheduler.
+Las credenciales tienen una sola fuente de verdad: `POSTGRES_*` y `REDIS_PASSWORD`;
+las variables `DB_*`/`REDIS_PASSWORD` de Laravel se derivan en `compose.yaml`.
+`APP_KEY` y `JWT_SECRET` van vacíos: los generará el entrypoint (Fase 2).
+
+### Despliegue (objetivo al terminar la Fase 2)
+
+```powershell
+git clone <repo> ; cd pedidos-saas
+Copy-Item .env.example .env        # cambia los valores CAMBIAR_...
+docker compose up -d --build       # perfil endurecido
+docker compose ps
+```
+
+Desarrollo:
+
+```powershell
+docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+```
+
+> **Ojo:** con `compose.yaml` presente, un `docker compose ...` sin `-f` usa el
+> perfil endurecido. Para manejar el stack heredado mientras exista, usa
+> `docker compose -f docker-compose.yml ...`.
+
 ## Instalación desde cero
 
 Requiere Docker Desktop con Docker Compose. Desde PowerShell, en la raíz del

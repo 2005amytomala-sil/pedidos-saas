@@ -1,0 +1,200 @@
+# =============================================================================
+# pedidos-saas · perfil ENDURECIDO (Fase 1: estructura de orquestación)
+#
+# Uso:     copiar .env.example a .env  →  docker compose up -d --build
+# Diseño:  docs/informe/01-diagnostico.md (sección 3) y docs/informe/02-fase1.md
+#
+# - Nombre de proyecto propio: sus volúmenes son pedidos-saas-hardened_*,
+#   así que NUNCA toca pedidos-saas_postgres_data (la base de desarrollo).
+# - Sin bind mounts de código, sin Vite, sin puertos en db ni redis.
+# - Único puerto publicado: la API en 127.0.0.1:${APP_PORT:-8080}.
+# - Credenciales: una sola fuente de verdad en .env (POSTGRES_*, REDIS_PASSWORD).
+#   Las variables DB_* / REDIS_* de Laravel se derivan aquí; no se repiten en .env.
+#
+# - Imagen: docker/php/Dockerfile (multietapa, FrankenPHP Alpine, usuario appuser).
+#   La construye SOLO la api; worker y scheduler reutilizan la misma etiqueta.
+#
+# Marcas pendientes:  TODO(F3) puertos/red · TODO(F4) healthchecks, restart y resiliencia
+# =============================================================================
+name: pedidos-saas-hardened
+
+# Bloque común para api, worker y scheduler: MISMA imagen, distinto comando.
+# El "build:" está solo en la api: así la imagen se construye UNA vez y
+# worker/scheduler usan esa misma etiqueta (Compose no intenta descargarla
+# porque otro servicio del proyecto la construye).
+x-app: &app
+  image: pedidos-saas-hardened/app:local
+  env_file:
+    - .env
+  environment:
+    # Topología fija de la red interna (no son secretos).
+    DB_CONNECTION: pgsql
+    DB_HOST: db
+    DB_PORT: "5432"
+    REDIS_CLIENT: phpredis
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+    QUEUE_CONNECTION: redis
+    CACHE_STORE: redis
+    # Credenciales derivadas de la única fuente de verdad (.env).
+    DB_DATABASE: ${POSTGRES_DB:?Define POSTGRES_DB en .env}
+    DB_USERNAME: ${POSTGRES_USER:?Define POSTGRES_USER en .env}
+    DB_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env}
+    # docker/php/entrypoint.sh lee/genera aquí APP_KEY y JWT_SECRET (volumen
+    # app_keys) cuando llegan vacíos desde .env. Si .env trae valor, se respeta.
+    APP_KEYS_DIR: /var/lib/app-keys
+  # Usuario no root: lo fija la imagen (USER appuser, uid 1000); no se fuerza aquí.
+  #
+  # Endurecimiento del contenedor (docs/informe/03-fase2.md, sección 6.1).
+  # Solo en api, worker y scheduler: db y redis arrancan como root y necesitan
+  # capacidades para cambiar de usuario (se explica en el informe).
+  # - Sin ninguna capacidad de Linux: FrankenPHP escucha en el 8080 y su binario
+  #   ya no tiene capacidades (setcap -r en el Dockerfile).
+  cap_drop:
+    - ALL
+  # - Ningún proceso puede ganar privilegios (setuid, capacidades de archivo).
+  security_opt:
+    - no-new-privileges:true
+  # - Sistema de archivos de la imagen en solo lectura. Lo escribible es:
+  #   volúmenes (storage/ y app_keys) y estos tmpfs en RAM (se vacían al recrear
+  #   el contenedor). bootstrap/cache guarda las cachés del entrypoint, que
+  #   contienen las claves: así nunca tocan el disco.
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=1777
+    - /var/www/html/bootstrap/cache:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700
+    - /config:rw,noexec,nosuid,nodev,size=8m,uid=1000,gid=1000,mode=0700
+    - /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700
+  networks:
+    - backend
+
+services:
+  # ---------------------------------------------------------------------------
+  # API HTTP (FrankenPHP en modo clásico, puerto interno 8080)
+  # ---------------------------------------------------------------------------
+  api:
+    <<: *app
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+      target: runtime
+    # Sin "command": usa ENTRYPOINT/CMD de la imagen. El entrypoint genera las
+    # claves si faltan, espera a la BD y a Redis, ejecuta migrate --force (solo
+    # la api, nunca fresh), siembra datos demo solo si SEED_DEMO=true y la BD
+    # está vacía, y arranca FrankenPHP (modo clásico) en el 8080 como appuser.
+    ports:
+      # TODO(F3): comprobar desde Windows que solo este puerto responde.
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    volumes:
+      - app_storage:/var/www/html/storage
+      - app_keys:/var/lib/app-keys
+    networks:
+      - frontend
+      - backend
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        # TODO(F4): cambiar a service_healthy cuando redis tenga healthcheck.
+        condition: service_started
+    # TODO(F4): healthcheck GET http://127.0.0.1:8080/up y restart: unless-stopped.
+
+  # ---------------------------------------------------------------------------
+  # Worker de colas (Redis). Escribe los comprobantes HTML en app_storage.
+  # ---------------------------------------------------------------------------
+  worker:
+    <<: *app
+    command: ["php", "artisan", "queue:work", "redis", "--tries=3", "--sleep=3", "--max-time=3600"]
+    volumes:
+      - app_storage:/var/www/html/storage
+      - app_keys:/var/lib/app-keys:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started   # TODO(F4): service_healthy
+      api:
+        # TODO(F4): service_healthy, para que las claves ya existan en app_keys.
+        condition: service_started
+    # TODO(F4): restart: unless-stopped (--max-time=3600 cierra el worker cada hora),
+    # stop_grace_period: 90s (> $timeout=60 del job) y healthcheck del proceso.
+
+  # ---------------------------------------------------------------------------
+  # Scheduler (5.º servicio, misma imagen): idempotency:prune y queue:prune-failed
+  # ---------------------------------------------------------------------------
+  scheduler:
+    <<: *app
+    command: ["php", "artisan", "schedule:work"]
+    volumes:
+      - app_storage:/var/www/html/storage
+      - app_keys:/var/lib/app-keys:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started   # TODO(F4): service_healthy
+      api:
+        condition: service_started   # TODO(F4): service_healthy
+    # TODO(F4): restart: unless-stopped y healthcheck del proceso.
+
+  # ---------------------------------------------------------------------------
+  # PostgreSQL: solo en la red interna, sin puertos en el host.
+  # ---------------------------------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Define POSTGRES_DB en .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Define POSTGRES_USER en .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+    expose:
+      - "5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - backend
+    # Healthcheck que ya existía en docker-compose.yml (se conserva igual).
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    # TODO(F4): restart: unless-stopped.
+    # TODO(F3): verificar con Test-NetConnection que 5432/5433 están cerrados en el host.
+
+  # ---------------------------------------------------------------------------
+  # Redis: colas + caché, con contraseña y persistencia AOF.
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7.4-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env}
+    # "$$" evita que Compose interpole: la variable la expande el shell del
+    # contenedor, así la contraseña no queda escrita en este archivo.
+    # TODO(F3): la contraseña sigue visible en la lista de procesos del contenedor;
+    # evaluar pasarla en un archivo de configuración generado al arrancar.
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    expose:
+      - "6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - backend
+    # TODO(F4): healthcheck (redis-cli ping con REDISCLI_AUTH) y restart: unless-stopped.
+    # TODO(F3): verificar con Test-NetConnection que 6379 está cerrado en el host.
+
+networks:
+  # La API publica su puerto desde esta red (con salida a Internet).
+  frontend:
+    driver: bridge
+  # Red interna: sin salida a Internet ni puertos publicables. db y redis viven solo aquí.
+  backend:
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres_data:   # datos de PostgreSQL
+  redis_data:      # AOF de Redis (los jobs pendientes sobreviven a down/up)
+  app_storage:     # storage/ de Laravel: comprobantes HTML, imágenes subidas
+  app_keys:        # APP_KEY / JWT_SECRET generados en el primer arranque (permisos 600)

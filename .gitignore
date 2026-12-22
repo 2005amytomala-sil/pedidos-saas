@@ -7,3 +7,4 @@
 /src/storage/*.key
 /src/storage/logs/*.log
 /src/bootstrap/cache/*.php
+respaldo-*.sql
