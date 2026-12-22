@@ -16,7 +16,8 @@
 #
 # Puertos y red verificados en la Fase 3 (docs/informe/04-fase3.md,
 # scripts/verificar-puertos.ps1).
-# Marcas pendientes:  TODO(F4) healthchecks, restart y resiliencia
+# Healthchecks, arranque ordenado, restart y Redis sin root: Fase 4
+# (docs/informe/05-fase4.md, scripts/probar-resiliencia.ps1).
 # =============================================================================
 name: pedidos-saas-hardened
 
@@ -46,6 +47,10 @@ x-app: &app
     # docker/php/entrypoint.sh lee/genera aquí APP_KEY y JWT_SECRET (volumen
     # app_keys) cuando llegan vacíos desde .env. Si .env trae valor, se respeta.
     APP_KEYS_DIR: /var/lib/app-keys
+  # F4 (H17): si el proceso principal termina por la razón que sea (fallo,
+  # docker kill, salida limpia por --max-time), Docker lo vuelve a arrancar.
+  # Solo NO lo hace si alguien lo detuvo a mano (docker stop / compose stop).
+  restart: unless-stopped
   # Usuario no root: lo fija la imagen (USER appuser, uid 1000); no se fuerza aquí.
   #
   # Endurecimiento del contenedor (docs/informe/03-fase2.md, sección 6.1).
@@ -99,9 +104,21 @@ services:
       db:
         condition: service_healthy
       redis:
-        # TODO(F4): cambiar a service_healthy cuando redis tenga healthcheck.
-        condition: service_started
-    # TODO(F4): healthcheck GET http://127.0.0.1:8080/up y restart: unless-stopped.
+        condition: service_healthy
+    # F4 (H18): /up es la ruta de salud de Laravel (bootstrap/app.php). curl ya
+    # viene en la imagen. Solo responde cuando el entrypoint terminó (claves,
+    # espera a BD/Redis, migrate, seed) y FrankenPHP escucha, así que "healthy"
+    # significa "lista para recibir peticiones".
+    # start_period: margen para la primera migración + seed demo de un clon
+    # limpio; los fallos dentro de ese margen no cuentan, y el primer éxito la
+    # marca healthy enseguida (start_interval 2s), así que no retrasa el arranque.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "--max-time", "4", "http://127.0.0.1:8080/up"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+      start_interval: 2s
 
   # ---------------------------------------------------------------------------
   # Worker de colas (Redis). Escribe los comprobantes HTML en app_storage.
@@ -116,12 +133,30 @@ services:
       db:
         condition: service_healthy
       redis:
-        condition: service_started   # TODO(F4): service_healthy
+        condition: service_healthy
       api:
-        # TODO(F4): service_healthy, para que las claves ya existan en app_keys.
-        condition: service_started
-    # TODO(F4): restart: unless-stopped (--max-time=3600 cierra el worker cada hora),
-    # stop_grace_period: 90s (> $timeout=60 del job) y healthcheck del proceso.
+        # api healthy = claves ya generadas en app_keys y migraciones aplicadas.
+        condition: service_healthy
+    # restart: unless-stopped (heredado de x-app). --max-time=3600 cierra el worker
+    # cada hora con código 0; "unless-stopped" reinicia sin mirar el código de
+    # salida (con "on-failure" NO volvería). Verificado en 05-fase4.md.
+    #
+    # Apagado ordenado: con SIGTERM (pcntl) el worker termina el job en curso y
+    # sale. Los jobs tienen $timeout=60 y retry_after=90 (config/queue.php):
+    # 90s > 60s deja terminar el job más largo antes del SIGKILL.
+    stop_grace_period: 90s
+    # Sonda del proceso: PID 1 es php ejecutando queue:work. Mientras el
+    # entrypoint aún prepara (claves, espera a BD/Redis) PID 1 es
+    # "app-entrypoint" y la sonda falla; tras el exec pasa a "php".
+    # Lee /proc: sin paquetes extra, sin arrancar Laravel, sin secretos.
+    # Límites (05-fase4.md, sección 3): no detecta un worker vivo pero colgado.
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(cat /proc/1/comm)\" = php && grep -qa 'queue:work' /proc/1/cmdline"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 150s
+      start_interval: 2s
 
   # ---------------------------------------------------------------------------
   # Scheduler (5.º servicio, misma imagen): idempotency:prune y queue:prune-failed
@@ -136,10 +171,17 @@ services:
       db:
         condition: service_healthy
       redis:
-        condition: service_started   # TODO(F4): service_healthy
+        condition: service_healthy
       api:
-        condition: service_started   # TODO(F4): service_healthy
-    # TODO(F4): restart: unless-stopped y healthcheck del proceso.
+        condition: service_healthy
+    # restart: unless-stopped (heredado de x-app). Misma sonda que el worker.
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(cat /proc/1/comm)\" = php && grep -qa 'schedule:work' /proc/1/cmdline"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 150s
+      start_interval: 2s
 
   # ---------------------------------------------------------------------------
   # PostgreSQL: solo en la red interna, sin puertos en el host.
@@ -156,14 +198,17 @@ services:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - backend
-    # Healthcheck que ya existía en docker-compose.yml (se conserva igual).
+    # Healthcheck que ya existía en docker-compose.yml: pg_isready con el usuario
+    # y la base configurados (no necesita contraseña: solo pregunta si el
+    # servidor acepta conexiones). start_interval acelera el primer "healthy".
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 5s
       retries: 10
-      start_period: 5s
-    # TODO(F4): restart: unless-stopped.
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
     # Sin "ports" a propósito: "expose" solo documenta el puerto dentro de la red
     # backend; no publica nada. Verificado en F3: 5432/5433/5434 cerrados en el host.
 
@@ -174,20 +219,43 @@ services:
     image: redis:7.4-alpine
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env}
-    # "$$" evita que Compose interpole: la variable la expande el shell del
-    # contenedor, así la contraseña no queda escrita en este archivo.
-    # Verificado en F3: redis-server reescribe su título de proceso ("redis-server
-    # *:6379"), así que la contraseña no aparece en ps ni en /proc/1/cmdline.
-    # PENDIENTE (04-fase3.md, H26): con "sh -c" el entrypoint oficial no baja a
-    # usuario redis y redis-server corre como root. Propuesta sin aplicar en el informe.
-    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    # F4 (H26): Redis sin root y sin la contraseña en la lista de procesos.
+    # - "$$" evita que Compose interpole: la variable la expande el shell del
+    #   contenedor, así la contraseña no queda escrita en este archivo.
+    # - La contraseña va como CONFIGURACIÓN POR LA ENTRADA ESTÁNDAR ("-" = leer
+    #   la config de stdin, aquí un heredoc), no como argumento: nunca aparece en
+    #   /proc/*/cmdline. printf es un comando interno del shell (no crea proceso).
+    #   sed escapa \ y " para que la línea "requirepass" admita cualquier valor.
+    # - Se vuelve a pasar por docker-entrypoint.sh con "redis-server" como primer
+    #   argumento: el entrypoint oficial (como root) hace chown a redis de lo que
+    #   haya en /data y baja a usuario redis con setpriv. PID 1 queda con uid 999.
+    # - --appendonly yes: persistencia AOF en el volumen redis_data (sin cambios).
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        pass="$$(printf '%s' "$$REDIS_PASSWORD" | sed 's/[\\"]/\\&/g')"
+        exec docker-entrypoint.sh redis-server - --appendonly yes <<EOF
+        requirepass "$$pass"
+        EOF
     expose:
       - "6379"
     volumes:
       - redis_data:/data
     networks:
       - backend
-    # TODO(F4): healthcheck (redis-cli ping con REDISCLI_AUTH) y restart: unless-stopped.
+    # F4 (H18): PING autenticado. La contraseña viaja en la variable REDISCLI_AUTH
+    # (la lee redis-cli), nunca como "-a" en la línea de comandos. grep PONG,
+    # porque redis-cli sale con 0 aunque la respuesta sea un error (NOAUTH).
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+      start_interval: 1s
+    restart: unless-stopped
     # Sin "ports" a propósito (solo red backend). Verificado en F3: 6379 cerrado en el host.
 
 networks:
