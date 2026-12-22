@@ -173,7 +173,11 @@ if [ "${APP_ENV:-production}" = "production" ]; then
             php artisan route:cache --no-interaction >/dev/null
         fi
     )
-    log "cachés de config/eventos/rutas creadas en bootstrap/cache (solo en este contenedor)."
+    if [ "$APP_ROLE" = "api" ]; then
+        log "cachés de config, eventos y rutas creadas en bootstrap/cache (solo en este contenedor)."
+    else
+        log "cachés de config y eventos creadas en bootstrap/cache (solo en este contenedor)."
+    fi
 fi
 
 # --- 7. Comando final ----------------------------------------------------------

@@ -7,8 +7,11 @@ Alcance: Dockerfile multietapa, entrypoint, php.ini, Caddyfile, `TODO(F2)` de `c
 y ajustes de `compose.dev.yaml` y `.env.example`. Con permiso explícito en cada paso: tres
 `docker compose build api`, verificación con contenedores efímeros (`docker run --rm`, sin
 red ni volúmenes), primer `up` del perfil endurecido, pruebas funcionales y un
-`down` + `up -d` **sin `-v`**. No se ejecutó ninguna operación de Git que modifique algo,
-no se usó `--remove-orphans`, no se borró ni movió ningún archivo existente y **no se tocó
+`down` + `up -d` **sin `-v`**. En una segunda ronda aprobada se aplicaron `cap_drop: [ALL]`,
+`no-new-privileges` y `read_only` con `tmpfs` (sección 6.1), se borraron `dockerfile` (raíz) y
+`docker/app/start.sh` (sección 6.2), se añadió `scripts/smoke-test.ps1` y se repitió toda la
+prueba (sección 3.4). No se ejecutó ninguna operación de Git que modifique algo,
+no se usó `--remove-orphans`, no se borró ningún otro archivo existente y **no se tocó
 `pedidos-saas_postgres_data`** (sigue en `docker volume ls` y el stack heredado siguió
 corriendo). Los secretos se nombran por variable; ningún valor aparece en este informe.
 
@@ -54,12 +57,12 @@ corriendo). Los secretos se nombran por variable; ningún valor aparece en este 
 | H10 | `php artisan serve` | **Corregido** | FrankenPHP (Caddy) en el 8080, modo clásico |
 | H11 | Faltaba `redis` | **Corregido** | `php -m` muestra `redis`; `queue.default=redis`, `cache.default=redis`, `database.redis.client=phpredis` |
 | H12 | Faltaba `pcntl` | **Corregido** | `php -m` muestra `pcntl` (el `$timeout=60` del job y el apagado ordenado ya son posibles; la prueba de señales es de la Fase 4) |
-| H14 | `start.sh` sin uso y con riesgo de migraciones simultáneas | **Corregido en el diseño** | Solo la api ejecuta `migrate --force`; worker y scheduler no migran (logs). El archivo viejo sigue: ver sección 6.2 |
+| H14 | `start.sh` sin uso y con riesgo de migraciones simultáneas | **Corregido** | Solo la api ejecuta `migrate --force`; worker y scheduler no migran (logs). `docker/app/start.sh` borrado con aprobación (sección 6.2) |
 | H20 | `storage/` sin volumen | **Completado** | El worker escribe `receipts/1/3.html` (uid 1000) en `app_storage` y la api lo sirve |
 | H21 | Puesta en marcha manual | **Corregido (Fase 5 pendiente)** | Con `.env` y `up` se generaron las claves, se migró y se sembró sin pasos manuales. Falta probarlo en otra máquina |
 | H22 | Logs a archivo | **Corregido** | `logging.default=stderr`; Caddy y PHP salen en `docker compose logs` |
 | H24 | Seed demo siempre | **Corregido** | Primer arranque: "base vacía: cargando datos demo"; segundo: "ya hay 2 tenant(s): no se siembra" |
-| H13 | `dockerfile` huérfano en la raíz | **Pendiente de tu aprobación** | Sección 6.2 |
+| H13 | `dockerfile` huérfano en la raíz | **Corregido** (borrado con aprobación) | Sección 6.2 |
 
 Otro fallo encontrado y corregido en esta fase: la imagen oficial de PHP deja
 `/var/www/html` como `www-data` con permisos `1777` (escribible por cualquiera). En la primera
@@ -115,6 +118,28 @@ duplica el binario (61,6 MB); código + `vendor/`, 55,8 MB; `public/build`, 172 
 Tamaño de los volúmenes tras las pruebas: `postgres_data` 49,6 MB, `app_storage` 6,3 kB,
 `redis_data` 5,5 kB, `app_keys` 115 B.
 
+### 3.4 Segunda ronda: con `cap_drop`, `no-new-privileges` y `read_only` + `tmpfs`
+
+Imagen reconstruida con el texto del entrypoint corregido: 477 MB (477 213 250 bytes),
+`USER appuser`, `HEALTHCHECK NONE`. `up -d --no-build` recreó api, worker y scheduler.
+
+| Comprobación | Resultado |
+|---|---|
+| `docker inspect` (api, worker, scheduler) | `ReadonlyRootfs=true`, `CapDrop=[ALL]`, `SecurityOpt=[no-new-privileges:true]`, 4 tmpfs |
+| `docker inspect` (db, redis) | sin cambios (`ReadonlyRootfs=false`, sin `CapDrop`, sin `SecurityOpt`) |
+| `/proc/1/status` en los tres | `CapPrm`, `CapEff` y `CapBnd` = `0000000000000000`; `NoNewPrivs: 1` |
+| `/proc/mounts` | raíz `ro`; `tmpfs` `rw,nosuid,nodev,noexec` con `uid=1000,gid=1000` en `/tmp` (64 MB), `bootstrap/cache` (16 MB, 700), `/config` (8 MB, 700), `/data` (16 MB, 700) |
+| Escritura real (los tres) | **Sí**: `storage`, `storage/app/private`, `storage/framework/views`, `bootstrap/cache`, `/tmp`, `/config`, `/data`; `/var/lib/app-keys` solo en la api (worker y scheduler lo montan `:ro`). **No**: `/`, `/etc`, `/usr/local/bin`, `/var/www/html`, `public`, `app`, `vendor` |
+| `bootstrap/cache` en tmpfs | Laravel regeneró `packages.php` y `services.php`; el entrypoint escribió `config.php`, `events.php` (y `routes-v7.php` en la api) con permisos `700`. Las cachés con claves viven solo en RAM |
+| Caddy | creó `/data/caddy` en el tmpfs; `FrankenPHP started`, `worker_threads: 0` |
+| Subida real de imagen (`POST /api/products/2/image`, PNG de 1×1) | 200: PHP usó `/tmp`, el archivo quedó en `storage/app/public/products/1/` (uid 1000) y se sirvió por `/storage/...` (200 `image/png`). Luego `DELETE` → 200; el producto volvió a `image_path` nulo, como lo deja el seeder |
+| Logs del entrypoint | api: "cachés de config, eventos y rutas"; worker y scheduler: "cachés de config y eventos" |
+| `scripts/smoke-test.ps1` (Windows PowerShell 5.1) | 6/6 `[OK]`, `exit=0` (pedido 5) |
+| Job por Redis | worker: `GenerateOrderReceipt … DONE` ×2; tabla `jobs` de PostgreSQL = 0; sin jobs fallidos |
+| Comprobante | `receipts/1/5.html` (uid 1000) servido por la api con el número del pedido |
+| `docker compose down` + `up -d --no-build` (sin `-v`) | Volúmenes intactos; mismos pedidos antes y después (1, 3, 4 y 5 con número y estado) consultados **con un token emitido antes del `down`**; comprobantes 3, 4 y 5 → 200; claves reutilizadas en los tres servicios; "Nothing to migrate"; no se volvió a sembrar; endurecimiento presente tras recrear |
+| `scripts/smoke-test.ps1` tras el reinicio | 6/6 `[OK]`, `exit=0` (pedido 6) |
+
 ---
 
 ## 4. Archivos
@@ -126,7 +151,10 @@ Tamaño de los volúmenes tras las pruebas: `postgres_data` 49,6 MB, `app_storag
 | `docker/php/php.ini` | nuevo (LF) | Producción: opcache, `expose_php=Off`, límites de subida |
 | `docker/frankenphp/Caddyfile` | nuevo (LF) | Modo clásico, `:8080`, `admin off`, sin HTTPS automático, logs a stderr |
 | `docs/informe/03-fase2.md` | nuevo | Este informe |
-| `compose.yaml` | modificado | `TODO(F2)` resueltos: `build:` solo en api (target `runtime`), comentarios |
+| `scripts/smoke-test.ps1` | nuevo (ASCII) | Prueba de extremo a extremo para Windows PowerShell 5.1 y PowerShell 7: health, login JWT, `/me`, `POST /api/pedidos`, `PUT …/estado` y comprobante; código de salida 0/1; no imprime el token |
+| `compose.yaml` | modificado | `TODO(F2)` resueltos: `build:` solo en api (target `runtime`); `cap_drop`, `no-new-privileges`, `read_only` y `tmpfs` en `x-app` (api, worker, scheduler) |
+| `dockerfile` (raíz) | **borrado** (aprobado) | Huérfano y roto (H13) |
+| `docker/app/start.sh` | **borrado** (aprobado) | Sin uso (H14) |
 | `compose.dev.yaml` | modificado | `PHP_OPCACHE_VALIDATE_TIMESTAMPS=1`; `backend.internal: false` en dev; nota de lo no verificado |
 | `.env.example` | modificado | `SEED_DEMO=true` con el aviso para producción |
 
@@ -191,6 +219,16 @@ foreach ($k in 'queue.default','cache.default','database.redis.client','app.env'
 
 **E5. Flujo funcional** (usuario demo del README; el token no se imprime)
 
+Forma corta (funciona en Windows PowerShell 5.1):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke-test.ps1; "exit=$LASTEXITCODE"
+docker compose logs worker --tail 6
+docker compose exec -T worker ls -ln storage/app/private/receipts/1/
+```
+
+Forma detallada, paso a paso:
+
 ```powershell
 $base = 'http://127.0.0.1:8080'
 (Invoke-WebRequest "$base/up" -UseBasicParsing).StatusCode
@@ -224,43 +262,65 @@ Remove-Variable login, h, h2
 
 ---
 
-## 6. Propuestas (no aplicadas; necesitan tu OK)
+## 6. Endurecimiento extra y limpieza (aplicados con aprobación)
 
-### 6.1 Endurecimiento extra de los contenedores
+### 6.1 `cap_drop`, `no-new-privileges` y solo lectura con `tmpfs` (aplicado)
 
-Para **api, worker y scheduler** (en el bloque `x-app` de `compose.yaml`):
+En el bloque `x-app` de `compose.yaml`, que **solo** heredan api, worker y scheduler:
 
 ```yaml
-  read_only: true
-  cap_drop: [ALL]
+  cap_drop:
+    - ALL
   security_opt:
     - no-new-privileges:true
+  read_only: true
   tmpfs:
-    - /tmp:uid=1000,gid=1000,mode=0700
-    - /var/www/html/bootstrap/cache:uid=1000,gid=1000,mode=0700
-    - /config:uid=1000,gid=1000,mode=0700    # /config/caddy y psysh
-    - /data:uid=1000,gid=1000,mode=0700      # /data/caddy
+    - /tmp:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=1777
+    - /var/www/html/bootstrap/cache:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700
+    - /config:rw,noexec,nosuid,nodev,size=8m,uid=1000,gid=1000,mode=0700
+    - /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700
 ```
 
-| Medida | Por qué funciona aquí | Riesgo / qué hay que verificar |
+| Medida | Por qué se puede aplicar aquí | Verificación (sección 3.4) |
 |---|---|---|
-| `cap_drop: [ALL]` | El binario ya no tiene capacidades (`setcap -r`), escucha en el 8080 y PHP CLI no necesita ninguna | Verificar que FrankenPHP arranca y que `queue:work` atiende SIGTERM |
-| `no-new-privileges` | Ningún proceso necesita elevar privilegios (no hay `sudo`, `su` ni binarios setuid en uso) | Bajo |
-| `read_only: true` + `tmpfs` | Lo único que se escribe fuera de los volúmenes es `bootstrap/cache` (cachés del entrypoint, que incluyen las claves, así quedarían **solo en RAM**), `/tmp` (subidas de PHP) y los directorios de Caddy | Al montar `tmpfs` sobre `bootstrap/cache` se ocultan los `packages.php`/`services.php` de la imagen; Laravel los regenera si faltan (no verificado aquí). Comprobar subida de imágenes (`/tmp`) y que las opciones `uid`/`gid` de `tmpfs` funcionen en Docker Desktop (no verificado) |
+| `cap_drop: [ALL]` | FrankenPHP escucha en el 8080 (no necesita `NET_BIND_SERVICE`) y su binario ya no tiene capacidades (`setcap -r`); PHP CLI no necesita ninguna. Sin el `setcap -r`, este punto haría fallar el arranque | `CapPrm/CapEff/CapBnd = 0` en los tres; todo funciona |
+| `no-new-privileges:true` | Ningún proceso necesita ganar privilegios (sin `sudo`, `su` ni binarios setuid en uso) | `NoNewPrivs: 1` |
+| `read_only: true` | El código ya era de root y de solo lectura para `appuser`; ahora ni siquiera root dentro del contenedor podría cambiar la imagen | Raíz `ro`; escritura fallida en `/`, `/etc`, `/usr/local/bin`, código |
+| `tmpfs /tmp` | Subidas de PHP y temporales | Subida real de imagen → 200 |
+| `tmpfs bootstrap/cache` | Cachés del entrypoint (config con las claves): **solo en RAM**. Oculta `packages.php`/`services.php` de la imagen, pero Laravel los regenera al arrancar | Regenerados; `config.php` 700 |
+| `tmpfs /config` y `/data` | `XDG_CONFIG_HOME`/`XDG_DATA_HOME` de Caddy | `/data/caddy` creado; FrankenPHP arranca |
+| `noexec,nosuid,nodev` en todos los tmpfs | Nada que se escriba ahí puede ejecutarse como binario (PHP solo los lee) | La app funciona con `noexec` |
 
-Para **db y redis**: `no-new-privileges:true` sí. `cap_drop: [ALL]` **no tal cual**: sus
-entrypoints oficiales arrancan como root y hacen `chown` y cambio de usuario, así que harían
-falta `cap_add` concretos (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`). Lo
-recomiendo como paso aparte y probado.
+Lo escribible queda reducido a: los volúmenes `app_storage` (`storage/`) y `app_keys` (solo la
+api; worker y scheduler lo montan `:ro`) y los cuatro `tmpfs`, que se vacían al recrear el
+contenedor.
 
-### 6.2 Archivos antiguos a eliminar
+**Por qué db y redis no lo llevan:**
 
-| Archivo | Por qué | Cuándo |
+- **`cap_drop: [ALL]`**: los entrypoints oficiales de `postgres:16-alpine` y `redis:7.4-alpine`
+  arrancan como **root**, ajustan con `chown` el dueño de su carpeta de datos y luego cambian a
+  su usuario (`postgres`, `redis`) con `su-exec`/`gosu`. Para eso necesitan `CHOWN`, `SETUID`,
+  `SETGID` y, según el caso, `DAC_OVERRIDE`/`FOWNER`. Con `cap_drop: [ALL]` el arranque falla.
+  Habría que encontrar el conjunto mínimo de `cap_add`, o correrlos directamente con
+  `user:` y un volumen con el dueño correcto: es un cambio de otra naturaleza que requiere pruebas.
+- **`read_only: true`**: PostgreSQL escribe, además de en su volumen, en `/var/run/postgresql`
+  (socket y lock) y en `/tmp`; Redis escribe en `/data` (volumen) pero puede necesitar `/tmp`.
+  Haría falta mapear esos `tmpfs` y probarlo.
+- **`no-new-privileges`**: sería compatible en principio (`su-exec` baja privilegios, no los
+  sube), pero se dejó fuera por indicación expresa para mantener db y redis sin cambios en
+  esta fase.
+- **Riesgo residual**: db y redis no publican puertos y viven solo en la red `backend`
+  (`internal: true`), así que solo los alcanzan api, worker y scheduler. Se puede retomar en
+  la Fase 3 o la 4, con prueba de arranque, `pg_isready` y persistencia.
+
+### 6.2 Archivos antiguos
+
+| Archivo | Estado | Motivo |
 |---|---|---|
-| `dockerfile` (raíz) | Huérfano, nadie lo usa, referencia `docker/start.sh` que no existe y choca en Windows con `Dockerfile` por las mayúsculas (H13). Sustituido por `docker/php/Dockerfile` | **Ya** |
-| `docker/app/Dockerfile` | Sustituido por `docker/php/Dockerfile` (root, 966 MB, sin código) | **Junto con `docker-compose.yml`**: el stack heredado `pedidos-saas` (todavía en marcha) lo usa en su `build`. Borrarlo antes no rompe sus contenedores ya creados, pero sí un futuro `docker compose -f docker-compose.yml build` |
-| `docker/app/start.sh` | Nadie lo usa; su lógica (migrar en cada servicio, `artisan serve`, `config:cache` sin claves) la sustituye `docker/php/entrypoint.sh` | **Ya** (o junto con la carpeta `docker/app/`) |
-| `docker-compose.yml` | Ya propuesto en la Fase 1 (contraseña literal, H1) | Cuando dejes el stack heredado, después de respaldar su base |
+| `dockerfile` (raíz) | **Borrado** | Huérfano, referenciaba `docker/start.sh` (inexistente) y en Windows choca con `Dockerfile` por las mayúsculas (H13). Ningún otro archivo lo usaba |
+| `docker/app/start.sh` | **Borrado** | Nadie lo usaba; solo lo referenciaba el `dockerfile` de la raíz. Lo sustituye `docker/php/entrypoint.sh` |
+| `docker/app/Dockerfile` | **Se conserva** (por indicación) | `docker-compose.yml` lo usa en su `build`; el stack heredado `pedidos-saas` sigue en marcha |
+| `docker-compose.yml` | **Se conserva** (por indicación) | Stack heredado; contiene la contraseña literal (H1). Retirarlo junto con `docker/app/Dockerfile` cuando se respalde su base |
 
 ---
 
@@ -274,6 +334,11 @@ El perfil de desarrollo **no se probó** en esta fase. Problemas previstos con l
 2. `compose.dev.yaml` hereda `image: pedidos-saas-hardened/app:local`: un build en dev
    **sobrescribiría la etiqueta del perfil endurecido**.
 3. Con `appuser` (uid 1000), escribir en el bind mount de Windows no está verificado.
+4. `compose.dev.yaml` **hereda** de `x-app` el `read_only`, el `cap_drop` y los `tmpfs` de la
+   sección 6.1. El `tmpfs` sobre `bootstrap/cache` taparía la carpeta del host, lo que
+   evitaría el problema 1. Con `read_only`, el bind mount `./src` sigue siendo escribible
+   (no se monta `:ro`). Nada de esto está probado; si molesta en desarrollo, se puede anular
+   en `compose.dev.yaml` con `read_only: false`.
 
 Propuesta:
 
@@ -305,13 +370,17 @@ Además, la primera vez dentro del contenedor dev: `composer install` (con dev) 
 
 ## 8. Detalles menores pendientes
 
-- El entrypoint escribe "cachés de config/eventos/rutas" también en worker y scheduler, pero
-  allí no se cachean rutas (solo es el texto). Se corrige con el próximo build.
+- ~~El entrypoint escribía "rutas" también en worker y scheduler~~: **corregido** en la segunda
+  ronda (sección 3.4).
 - `docker ps` muestra `80, 443, 2019, 8080/tcp` en worker y scheduler: son `EXPOSE` heredados
   de la imagen base, **no publicados** (solo la api publica `127.0.0.1:8080`). Fase 3.
-- `php artisan tinker` avisa que no puede escribir en `/config/psysh` (`XDG_CONFIG_HOME=/config`
-  pertenece a root salvo `/config/caddy`). No afecta a la app; para la evidencia se usó
-  `config:show`.
+- En la primera ronda, `php artisan tinker` avisaba que no podía escribir en `/config/psysh`.
+  Ahora `/config` es un `tmpfs` de `appuser`, así que probablemente ya no ocurra (no se
+  volvió a probar). Para la evidencia se usa `config:show`.
+- Las pruebas añadieron pedidos de prueba (ids 3 a 6, cliente "Prueba Fase 2"/"Smoke Test") a la
+  base **del perfil endurecido** (`pedidos-saas-hardened_postgres_data`). La subida de imagen de
+  prueba se borró.
+- Hay una imagen *dangling* de 10,1 GB (de hace 4 días) que **no** es de esta tarea; no se tocó.
 - Hasta la Fase 4, el worker no tiene `restart` y **se detendrá a la hora** por `--max-time=3600`
   (ya señalado en la Fase 1).
 - Los pedidos sembrados (1 y 2) no tienen comprobante en `app_storage`; el seeder no despacha el
@@ -321,8 +390,10 @@ Además, la primera vez dentro del contenedor dev: `composer install` (con dev) 
 
 ## 9. No verificado
 
-- El perfil de desarrollo con la nueva imagen (sección 7).
-- Las propuestas de la sección 6.1.
+- El perfil de desarrollo con la nueva imagen y con el endurecimiento heredado (sección 7).
+- `read_only`/`cap_drop`/`no-new-privileges` en db y redis (no aplicados; sección 6.1).
+- `scripts/smoke-test.ps1` en PowerShell 7 (solo se ejecutó en Windows PowerShell 5.1; el
+  manejo de errores tiene una rama para PowerShell 7 que no se probó).
 - Que el worker termine un job en curso al recibir SIGTERM (`pcntl` está; la prueba es de la Fase 4).
 - Que la red `backend` no tenga salida a Internet (Fase 3).
 - Arquitectura ARM64 de la máquina ajena: la imagen se construyó para `amd64` (Fase 5).

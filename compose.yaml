@@ -45,8 +45,27 @@ x-app: &app
     # app_keys) cuando llegan vacíos desde .env. Si .env trae valor, se respeta.
     APP_KEYS_DIR: /var/lib/app-keys
   # Usuario no root: lo fija la imagen (USER appuser, uid 1000); no se fuerza aquí.
-  # Propuesta pendiente de aprobación (read_only, cap_drop: [ALL],
-  # no-new-privileges): docs/informe/03-fase2.md, sección 6.
+  #
+  # Endurecimiento del contenedor (docs/informe/03-fase2.md, sección 6.1).
+  # Solo en api, worker y scheduler: db y redis arrancan como root y necesitan
+  # capacidades para cambiar de usuario (se explica en el informe).
+  # - Sin ninguna capacidad de Linux: FrankenPHP escucha en el 8080 y su binario
+  #   ya no tiene capacidades (setcap -r en el Dockerfile).
+  cap_drop:
+    - ALL
+  # - Ningún proceso puede ganar privilegios (setuid, capacidades de archivo).
+  security_opt:
+    - no-new-privileges:true
+  # - Sistema de archivos de la imagen en solo lectura. Lo escribible es:
+  #   volúmenes (storage/ y app_keys) y estos tmpfs en RAM (se vacían al recrear
+  #   el contenedor). bootstrap/cache guarda las cachés del entrypoint, que
+  #   contienen las claves: así nunca tocan el disco.
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=1777
+    - /var/www/html/bootstrap/cache:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700
+    - /config:rw,noexec,nosuid,nodev,size=8m,uid=1000,gid=1000,mode=0700
+    - /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700
   networks:
     - backend
 
