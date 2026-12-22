@@ -6,40 +6,83 @@
 # - Nombre de proyecto propio (pedidos-saas-dev): sus volúmenes son
 #   pedidos-saas-dev_*, distintos del perfil endurecido y de la base de
 #   desarrollo heredada (pedidos-saas_postgres_data, que NO se toca).
-#   Consecuencia: la primera vez arranca con una base vacía.
-# - Añade: bind mount de ./src, el servicio vite y puertos SOLO en 127.0.0.1.
-# - Nunca usar este archivo en el perfil endurecido.
+#   Consecuencia: la primera vez arranca con una base vacía (y, con
+#   SEED_DEMO=true, con los datos demo).
+# - Imagen propia: etapa "dev" del Dockerfile con la etiqueta
+#   pedidos-saas-dev/app:local, así un build de dev NUNCA sobrescribe la imagen
+#   endurecida (pedidos-saas-hardened/app:local).
+# - Puertos SOLO en 127.0.0.1 y distintos del perfil endurecido, para poder
+#   tener los dos perfiles levantados a la vez:
+#     api  127.0.0.1:${DEV_APP_PORT:-8081}   (el endurecido usa 8080)
+#     vite 127.0.0.1:${VITE_PORT:-5173}
+#     db   127.0.0.1:${DEV_DB_PORT:-5434}    (el endurecido no publica la BD)
+# - Nunca usar este archivo en el perfil endurecido ni en un servidor.
 # =============================================================================
 name: pedidos-saas-dev
 
+# Ajustes comunes de api, worker y scheduler en desarrollo.
+x-dev-app: &dev-app
+  image: pedidos-saas-dev/app:local
+  environment:
+    APP_ENV: local
+    APP_DEBUG: "true"
+    LOG_LEVEL: debug
+    APP_URL: http://localhost:${DEV_APP_PORT:-8081}
+    # La imagen endurecida no revisa fechas de los .php (código inmutable).
+    # Con el código montado hay que revisarlas para ver los cambios al guardar.
+    PHP_OPCACHE_VALIDATE_TIMESTAMPS: "1"
+    # Composer avisa si corre como root (ver "user" abajo); en dev es intencional.
+    COMPOSER_ALLOW_SUPERUSER: "1"
+  # --- Endurecimiento de compose.yaml (x-app) que se ANULA en desarrollo ---
+  # read_only: el código llega por bind mount y hay que poder escribir fuera de
+  #   los volúmenes (bootstrap/cache del host, cachés de herramientas, composer).
+  read_only: false
+  # cap_drop / no-new-privileges: permiten, por ejemplo,
+  #   "docker compose exec -u root api apk add <herramienta>" para depurar.
+  #   "!reset" borra la lista heredada de compose.yaml en vez de sumarle valores.
+  cap_drop: !reset []
+  security_opt: !reset []
+  # tmpfs: sin read_only no hacen falta. Además, el de bootstrap/cache taparía
+  #   la carpeta del host, que en dev es la que Laravel debe usar.
+  tmpfs: !reset []
+  # user "0:0" (root) SOLO en desarrollo. Docker Desktop monta C:\ por 9p/drvfs
+  # con todo como root:root y permisos 755 (verificado: "uid=0;gid=0" en el
+  # montaje), así que appuser (uid 1000) no puede escribir en ./src: el
+  # entrypoint falla con "bootstrap/cache/ no es escribible" y tampoco
+  # funcionarían "php artisan make:*" ni composer. Alternativa descartada:
+  # "chown -R" sobre src (escribiría metadatos en todos los archivos de Windows).
+  # El perfil endurecido sigue con appuser (imagen y compose.yaml sin cambios).
+  user: "0:0"
+
 services:
   api:
-    environment:
-      APP_ENV: local
-      # La imagen trae OPcache sin revisar fechas (código inmutable). Con el
-      # código montado hay que revisarlas para ver los cambios al guardar.
-      PHP_OPCACHE_VALIDATE_TIMESTAMPS: "1"
+    <<: *dev-app
+    build:
+      # Mismo context/dockerfile que compose.yaml; solo cambia la etapa.
+      target: dev
+    # !override: sustituye el puerto del perfil endurecido (8080) en vez de
+    # añadir otro. Así los dos perfiles pueden estar levantados a la vez.
+    ports: !override
+      - "127.0.0.1:${DEV_APP_PORT:-8081}:8080"
     volumes:
       # Código montado desde Windows: los cambios se ven sin reconstruir.
       - ./src:/var/www/html
-      # vendor/ en un volumen: la primera vez Docker copia el de la imagen.
+      # vendor/ en un volumen: la primera vez Docker copia el de la imagen dev
+      # (con paquetes de desarrollo). Si cambia composer.lock:
+      #   docker compose -f compose.yaml -f compose.dev.yaml exec api composer install
       - dev_vendor:/var/www/html/vendor
-      # storage/ sigue en app_storage (heredado de compose.yaml).
-    # NO VERIFICADO (Fase 2): la imagen corre como appuser (uid 1000) y trae
-    # vendor/ sin paquetes de desarrollo, mientras que src/bootstrap/cache del
-    # host puede listar paquetes de desarrollo (pail, collision). Propuesta de
-    # una etapa "dev" en docs/informe/03-fase2.md, sección 7.
+      # storage/ y app_keys siguen en sus volúmenes (heredados de compose.yaml).
 
   worker:
-    environment:
-      APP_ENV: local
+    <<: *dev-app
+    # queue:work carga el código una vez: tras cambiar un job, reinicia el worker
+    # (docker compose ... restart worker) o usa "php artisan queue:restart".
     volumes:
       - ./src:/var/www/html
       - dev_vendor:/var/www/html/vendor
 
   scheduler:
-    environment:
-      APP_ENV: local
+    <<: *dev-app
     volumes:
       - ./src:/var/www/html
       - dev_vendor:/var/www/html/vendor
@@ -61,9 +104,9 @@ services:
   db:
     ports:
       # SOLO DESARROLLO. Para un cliente gráfico (DBeaver, pgAdmin). Solo en
-      # 127.0.0.1 (nunca 0.0.0.0) y por defecto 5434 para no chocar con el stack
-      # heredado, que publica 5433. El perfil endurecido (compose.yaml solo) no
-      # publica la BD: scripts/verificar-puertos.ps1 debe dar 5434 "cerrado".
+      # 127.0.0.1 (nunca 0.0.0.0) y por defecto 5434. El perfil endurecido
+      # (compose.yaml solo) no publica la BD: scripts/verificar-puertos.ps1 debe
+      # dar 5434 "cerrado" cuando dev NO está levantado.
       # Redis no se publica ni siquiera en desarrollo.
       - "127.0.0.1:${DEV_DB_PORT:-5434}:5432"
 

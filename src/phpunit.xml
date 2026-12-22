@@ -17,22 +17,52 @@
             <directory>app</directory>
         </include>
     </source>
+    <!--
+        Aislamiento de las pruebas (hallazgo H27, docs/informe/06-cierre.md).
+
+        Dentro de los contenedores, Compose define variables de entorno REALES
+        (DB_DATABASE de la app, CACHE_STORE=redis, QUEUE_CONNECTION=redis,
+        APP_ENV, APP_DEBUG...). PHP las pone en $_SERVER y Laravel lee $_SERVER
+        antes que $_ENV. <env force="true"> solo cambia $_ENV y putenv(), por eso
+        cada variable crítica se fuerza DOS veces: <server> y <env>.
+
+        - Base: pedidos_saas_test (y tests/TestCase.php aborta si $_SERVER, $_ENV,
+          getenv() o la config de Laravel dicen otra cosa).
+        - Caché array, cola sync, sesiones array, correo array: las pruebas nunca
+          usan el Redis ni el worker de desarrollo (antes: respuestas 429 por
+          contadores del limitador en Redis y jobs fallidos en el worker de dev).
+        - APP_DEBUG=false: las pruebas comprueban respuestas como en producción.
+        - DB_USERNAME y DB_PASSWORD NO se fijan: se usan las que inyecta Compose
+          desde el .env (nunca una contraseña escrita en el repositorio).
+    -->
     <php>
-        <env name="APP_ENV" value="testing"/>
+        <server name="APP_ENV" value="testing" force="true"/>
+        <server name="APP_DEBUG" value="false" force="true"/>
+        <server name="BCRYPT_ROUNDS" value="4" force="true"/>
+        <server name="BROADCAST_CONNECTION" value="null" force="true"/>
+        <server name="CACHE_STORE" value="array" force="true"/>
+        <server name="DB_CONNECTION" value="pgsql" force="true"/>
+        <server name="DB_HOST" value="db" force="true"/>
+        <server name="DB_PORT" value="5432" force="true"/>
+        <server name="DB_DATABASE" value="pedidos_saas_test" force="true"/>
+        <server name="DB_URL" value="" force="true"/>
+        <server name="MAIL_MAILER" value="array" force="true"/>
+        <server name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <server name="SESSION_DRIVER" value="array" force="true"/>
+        <env name="APP_ENV" value="testing" force="true"/>
+        <env name="APP_DEBUG" value="false" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
-        <env name="BCRYPT_ROUNDS" value="4"/>
-        <env name="BROADCAST_CONNECTION" value="null"/>
-        <env name="CACHE_STORE" value="array"/>
+        <env name="BCRYPT_ROUNDS" value="4" force="true"/>
+        <env name="BROADCAST_CONNECTION" value="null" force="true"/>
+        <env name="CACHE_STORE" value="array" force="true"/>
         <env name="DB_CONNECTION" value="pgsql" force="true"/>
         <env name="DB_HOST" value="db" force="true"/>
         <env name="DB_PORT" value="5432" force="true"/>
         <env name="DB_DATABASE" value="pedidos_saas_test" force="true"/>
-        <env name="DB_USERNAME" value="pedidos" force="true"/>
-        <env name="DB_PASSWORD" value="pedidos_local" force="true"/>
         <env name="DB_URL" value="" force="true"/>
-        <env name="MAIL_MAILER" value="array"/>
-        <env name="QUEUE_CONNECTION" value="sync"/>
-        <env name="SESSION_DRIVER" value="array"/>
+        <env name="MAIL_MAILER" value="array" force="true"/>
+        <env name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <env name="SESSION_DRIVER" value="array" force="true"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>

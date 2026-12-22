@@ -140,12 +140,26 @@ Usuarios de demostración (contraseña `password`):
 - `admin@la-perla.test` y `empleado@la-perla.test`
 - `admin@don-mario.test` y `empleado@don-mario.test`
 
-## Pruebas
+## Pruebas (ejecución segura)
 
-Las pruebas usan una base PostgreSQL separada llamada `pedidos_saas_test`.
-Créala una vez con `docker compose exec db createdb -U pedidos pedidos_saas_test`
-y ejecuta `docker compose exec app php artisan test`. La configuración de PHPUnit
-fuerza esa base y el caso base aborta si detecta otro nombre.
+Las pruebas usan una base PostgreSQL aislada, `pedidos_saas_test`, y se ejecutan
+**solo en el perfil de desarrollo** (la imagen endurecida no trae pruebas ni PHPUnit):
+
+```powershell
+$dev = @('-f', 'compose.yaml', '-f', 'compose.dev.yaml')
+# Una sola vez: crear la base de pruebas en el db de DESARROLLO
+docker compose @dev exec -T db sh -c 'createdb -U $POSTGRES_USER pedidos_saas_test'
+# Ejecutar (with-keys carga APP_KEY y JWT_SECRET del volumen sin mostrarlos)
+docker compose @dev exec -T api with-keys php artisan test
+```
+
+Protección (hallazgo H27, `docs/informe/06-cierre.md`): `phpunit.xml` fuerza con
+`<server>` y `<env>` la base `pedidos_saas_test`, la caché `array`, la cola `sync`,
+las sesiones `array` y `APP_DEBUG=false`, de modo que las pruebas nunca usan la base,
+el Redis ni el worker de desarrollo. Además `tests/TestCase.php` aborta antes de
+ejecutar nada si `$_SERVER`, `$_ENV`, `getenv()` o la configuración de Laravel
+apuntan a otra base. No pases `-e DB_DATABASE=...` ni edites `phpunit.xml` para
+cambiar la base: la guardia lo impedirá a propósito.
 
 ## Aislamiento multitenant
 

@@ -11,8 +11,12 @@
 #   3. assets   : Node compila los assets de Vite (Node solo vive aquí).
 #   4. runtime  : php-base + código + vendor/ + public/build. Sin Composer, git,
 #                 Node, pruebas ni ningún .env. Usuario appuser (no root).
+#   5. vendor-dev / dev : SOLO para compose.dev.yaml. Van DESPUÉS de runtime y
+#                 parten de él sin modificarlo: el perfil endurecido construye
+#                 "target: runtime" y nunca ejecuta estas etapas.
 #
 # Construir:  docker compose build api      (contexto = raíz del repo)
+#             docker compose -f compose.yaml -f compose.dev.yaml build api   (dev)
 # =============================================================================
 
 ARG FRANKENPHP_IMAGE=dunglas/frankenphp:1-php8.4-alpine
@@ -148,3 +152,50 @@ ENTRYPOINT ["app-entrypoint"]
 # Por defecto: la API (FrankenPHP en modo clásico). worker y scheduler
 # cambian solo el command en compose.yaml.
 CMD ["frankenphp", "run", "--config", "/etc/frankenphp/Caddyfile"]
+
+# =============================================================================
+# Etapas de DESARROLLO (compose.dev.yaml, etiqueta pedidos-saas-dev/app:local).
+# Nada de lo que sigue entra en la imagen endurecida.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 5) vendor-dev: dependencias PHP CON las de desarrollo (phpunit, faker, pint...)
+# -----------------------------------------------------------------------------
+FROM vendor AS vendor-dev
+ENV COMPOSER_HOME=/tmp/composer
+RUN composer install --optimize-autoloader --prefer-dist --no-progress \
+    && rm -rf "$COMPOSER_HOME"
+
+# -----------------------------------------------------------------------------
+# 6) dev: runtime + Composer + vendor/ de desarrollo
+# -----------------------------------------------------------------------------
+FROM runtime AS dev
+
+USER root
+
+# Composer (solo en dev), con su caché en /tmp para que appuser pueda usarlo.
+COPY --from=vendor /usr/local/bin/composer /usr/local/bin/composer
+ENV COMPOSER_HOME=/tmp/composer \
+    PHP_OPCACHE_VALIDATE_TIMESTAMPS=1 \
+    APP_ENV=local
+
+# vendor/ con paquetes de desarrollo, propiedad de appuser para que
+# "composer install/require" funcione dentro del contenedor. En compose.dev.yaml
+# el código llega por bind mount (./src) y vendor/ vive en el volumen
+# dev_vendor: Docker lo rellena con ESTE vendor/ la primera vez que lo crea.
+COPY --from=vendor-dev --chown=appuser:appuser /app/vendor ./vendor
+
+# with-keys: un "docker compose exec" NO hereda las claves que el entrypoint
+# exportó a su propio proceso (APP_KEY y JWT_SECRET vienen vacíos de .env y se
+# leen del volumen app_keys). Este envoltorio las carga del volumen, sin
+# imprimirlas, y ejecuta el comando:  with-keys php artisan test
+COPY --chmod=0755 <<'EOF' /usr/local/bin/with-keys
+#!/bin/sh
+set -eu
+dir="${APP_KEYS_DIR:-/var/lib/app-keys}"
+if [ -z "${APP_KEY:-}" ] && [ -r "$dir/app_key" ]; then APP_KEY="$(cat "$dir/app_key")"; export APP_KEY; fi
+if [ -z "${JWT_SECRET:-}" ] && [ -r "$dir/jwt_secret" ]; then JWT_SECRET="$(cat "$dir/jwt_secret")"; export JWT_SECRET; fi
+exec "$@"
+EOF
+
+USER appuser
