@@ -16,14 +16,19 @@ services:
   api:
     environment:
       APP_ENV: local
+      # La imagen trae OPcache sin revisar fechas (código inmutable). Con el
+      # código montado hay que revisarlas para ver los cambios al guardar.
+      PHP_OPCACHE_VALIDATE_TIMESTAMPS: "1"
     volumes:
       # Código montado desde Windows: los cambios se ven sin reconstruir.
       - ./src:/var/www/html
       # vendor/ en un volumen: la primera vez Docker copia el de la imagen.
       - dev_vendor:/var/www/html/vendor
       # storage/ sigue en app_storage (heredado de compose.yaml).
-    # TODO(F2): con usuario no root, comprobar permisos de escritura sobre el
-    # bind mount de Windows (storage/, bootstrap/cache/); ajustar UID si falla.
+    # NO VERIFICADO (Fase 2): la imagen corre como appuser (uid 1000) y trae
+    # vendor/ sin paquetes de desarrollo, mientras que src/bootstrap/cache del
+    # host puede listar paquetes de desarrollo (pail, collision). Propuesta de
+    # una etapa "dev" en docs/informe/03-fase2.md, sección 7.
 
   worker:
     environment:
@@ -58,6 +63,14 @@ services:
       # Para un cliente gráfico (DBeaver, pgAdmin). Por defecto 5434 para no
       # chocar con el stack heredado, que publica 5433.
       - "127.0.0.1:${DEV_DB_PORT:-5434}:5432"
+
+networks:
+  # Docker no publica puertos de un contenedor que solo está en redes internas,
+  # y db vive solo en "backend". En DESARROLLO esa red deja de ser interna para
+  # que funcione el 127.0.0.1:5434 de arriba. El perfil endurecido (compose.yaml)
+  # conserva internal: true. vite no lo necesita: está en "frontend".
+  backend:
+    internal: false
 
 volumes:
   dev_vendor:

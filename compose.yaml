@@ -11,20 +11,18 @@
 # - Credenciales: una sola fuente de verdad en .env (POSTGRES_*, REDIS_PASSWORD).
 #   Las variables DB_* / REDIS_* de Laravel se derivan aquí; no se repiten en .env.
 #
-# Marcas pendientes:  TODO(F2) imagen multietapa no root · TODO(F3) puertos/red
-#                     TODO(F4) healthchecks, restart y resiliencia
+# - Imagen: docker/php/Dockerfile (multietapa, FrankenPHP Alpine, usuario appuser).
+#   La construye SOLO la api; worker y scheduler reutilizan la misma etiqueta.
+#
+# Marcas pendientes:  TODO(F3) puertos/red · TODO(F4) healthchecks, restart y resiliencia
 # =============================================================================
 name: pedidos-saas-hardened
 
 # Bloque común para api, worker y scheduler: MISMA imagen, distinto comando.
+# El "build:" está solo en la api: así la imagen se construye UNA vez y
+# worker/scheduler usan esa misma etiqueta (Compose no intenta descargarla
+# porque otro servicio del proyecto la construye).
 x-app: &app
-  build:
-    context: .
-    # TODO(F2): crear docker/php/Dockerfile (multietapa: composer → assets con
-    # node → runtime FrankenPHP Alpine, modo clásico, usuario no root, código y
-    # vendor DENTRO de la imagen, extensiones pdo_pgsql, redis, pcntl, intl, zip).
-    dockerfile: docker/php/Dockerfile
-  # TODO(F2): verificar que el build se ejecuta una sola vez para los tres servicios.
   image: pedidos-saas-hardened/app:local
   env_file:
     - .env
@@ -43,12 +41,12 @@ x-app: &app
     DB_USERNAME: ${POSTGRES_USER:?Define POSTGRES_USER en .env}
     DB_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
     REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env}
-    # TODO(F2): el entrypoint lee/genera APP_KEY y JWT_SECRET en este directorio
-    # (volumen app_keys) si llegan vacíos desde .env.
+    # docker/php/entrypoint.sh lee/genera aquí APP_KEY y JWT_SECRET (volumen
+    # app_keys) cuando llegan vacíos desde .env. Si .env trae valor, se respeta.
     APP_KEYS_DIR: /var/lib/app-keys
-  # TODO(F2): el usuario no root se define en el Dockerfile (USER); no se fuerza aquí.
-  # TODO(F2): evaluar read_only, cap_drop: [ALL] y security_opt: [no-new-privileges:true]
-  # una vez que la imagen no root funcione.
+  # Usuario no root: lo fija la imagen (USER appuser, uid 1000); no se fuerza aquí.
+  # Propuesta pendiente de aprobación (read_only, cap_drop: [ALL],
+  # no-new-privileges): docs/informe/03-fase2.md, sección 6.
   networks:
     - backend
 
@@ -58,9 +56,14 @@ services:
   # ---------------------------------------------------------------------------
   api:
     <<: *app
-    # TODO(F2): sin "command": usa el ENTRYPOINT/CMD de la imagen (entrypoint que
-    # genera claves si faltan, espera la BD, ejecuta migrate --force SOLO en la
-    # api, seed demo solo si SEED_DEMO=true y la BD está vacía; luego FrankenPHP).
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+      target: runtime
+    # Sin "command": usa ENTRYPOINT/CMD de la imagen. El entrypoint genera las
+    # claves si faltan, espera a la BD y a Redis, ejecuta migrate --force (solo
+    # la api, nunca fresh), siembra datos demo solo si SEED_DEMO=true y la BD
+    # está vacía, y arranca FrankenPHP (modo clásico) en el 8080 como appuser.
     ports:
       # TODO(F3): comprobar desde Windows que solo este puerto responde.
       - "127.0.0.1:${APP_PORT:-8080}:8080"
@@ -175,4 +178,4 @@ volumes:
   postgres_data:   # datos de PostgreSQL
   redis_data:      # AOF de Redis (los jobs pendientes sobreviven a down/up)
   app_storage:     # storage/ de Laravel: comprobantes HTML, imágenes subidas
-  app_keys:        # APP_KEY / JWT_SECRET generados en el primer arranque (Fase 2)
+  app_keys:        # APP_KEY / JWT_SECRET generados en el primer arranque (permisos 600)
