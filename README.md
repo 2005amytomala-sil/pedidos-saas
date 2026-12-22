@@ -1,144 +1,294 @@
 # Pedidos SaaS
 
-Backend API-first para pedidos en línea de restaurantes, desarrollado con Laravel.
+Backend API-first multitenant para pedidos en línea de restaurantes: Laravel 13, PHP 8.4,
+PostgreSQL 16, Redis 7.4, JWT y un panel Blade/Alpine/Tailwind. Se despliega con Docker
+Compose en un perfil **endurecido** (sin root, sin código montado, solo la API publicada).
 
-## Arquitectura y despliegue con Docker (borrador · Fase 1)
+El proceso de endurecimiento, con evidencias "Antes" y "Después", está en
+[docs/informe/](docs/informe/) (`01-diagnostico.md` a `06-cierre.md`).
 
-> **Estado:** borrador. La estructura de Compose está lista, pero la imagen
-> `docker/php/Dockerfile` se crea en la Fase 2: hasta entonces `docker compose up`
-> del perfil endurecido **no funciona**. Las secciones siguientes ("Instalación
-> desde cero" y posteriores) describen el stack heredado (`docker-compose.yml`).
+## Inicio rápido (perfil endurecido)
 
-### Perfiles
+Requisitos: Docker Desktop (o Docker Engine) con Docker Compose v2. No hace falta PHP,
+Composer ni Node en el equipo.
 
-| Archivo | Proyecto Compose | Para qué |
+```powershell
+git clone <url-del-repositorio> pedidos-saas
+cd pedidos-saas
+Copy-Item .env.example .env       # Linux/macOS: cp .env.example .env
+notepad .env                      # cambia POSTGRES_PASSWORD y REDIS_PASSWORD (sin el carácter $)
+docker compose up -d --build
+docker compose ps                 # espera a ver los 5 servicios (healthy)
+```
+
+La API queda en **http://127.0.0.1:8080** (solo en este equipo; el puerto se cambia con
+`APP_PORT` en `.env`). Comprobación rápida:
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}`n" http://127.0.0.1:8080/up      # 200
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke-test.ps1
+```
+
+En el primer arranque, sin pasos manuales, la api:
+
+1. genera `APP_KEY` y `JWT_SECRET` si vienen vacíos en `.env` y los guarda en el volumen
+   `app_keys` (si les pones un valor en `.env`, se respeta);
+2. espera a PostgreSQL y a Redis;
+3. ejecuta `php artisan migrate --force` (nunca `migrate:fresh`);
+4. carga los datos demo **solo si** `SEED_DEMO=true` y la base está vacía;
+5. arranca FrankenPHP en el puerto 8080 como usuario `appuser` (uid 1000).
+
+Worker y scheduler esperan a que la api esté `healthy` (claves y migraciones listas).
+
+> **Producción:** pon `SEED_DEMO=false` en `.env`. Los usuarios demo tienen una contraseña
+> trivial.
+
+## Arquitectura
+
+```
+           Host
+             │
+     127.0.0.1:${APP_PORT:-8080}        ← único puerto publicado
+             │
+ ┌───────────┼─────────── red frontend (bridge) ───────────────┐
+ │     ┌─────▼─────┐                                            │
+ │     │   api     │ FrankenPHP (modo clásico) :8080            │
+ │     └─────┬─────┘                                            │
+ └───────────┼────────────────────────────────────────────────┘
+ ┌───────────┼──────── red backend (internal: true, sin Internet) ─┐
+ │ ┌────────┐│┌───────────┐                                        │
+ │ │ worker │││ scheduler │   queue:work redis / schedule:work     │
+ │ └───┬────┘│└─────┬─────┘                                        │
+ │     ▼     ▼      ▼                                              │
+ │ ┌──────────────┐  ┌──────────────┐                              │
+ │ │ db :5432     │  │ redis :6379  │   sin puertos en el host     │
+ │ │ postgres:16  │  │ AOF + clave  │                              │
+ │ └──────────────┘  └──────────────┘                              │
+ └─────────────────────────────────────────────────────────────────┘
+```
+
+| Servicio | Imagen | Redes | Puerto en el host | Volúmenes | Healthcheck |
+|---|---|---|---|---|---|
+| `api` | `docker/php/Dockerfile` (etapa `runtime`) | frontend, backend | `127.0.0.1:${APP_PORT:-8080}` | `app_storage`, `app_keys` | `GET /up` |
+| `worker` | la misma imagen | backend | ninguno | `app_storage`, `app_keys` (solo lectura) | proceso `queue:work` |
+| `scheduler` | la misma imagen | backend | ninguno | `app_storage`, `app_keys` (solo lectura) | proceso `schedule:work` |
+| `db` | `postgres:16-alpine` | backend | ninguno | `postgres_data` | `pg_isready` |
+| `redis` | `redis:7.4-alpine` | backend | ninguno | `redis_data` | `PING` autenticado |
+
+- **Imagen** multietapa (Composer → assets con Node → runtime Alpine): 477 MB (antes 966 MB),
+  sin Composer, git ni Node; usuario `appuser`. Una sola imagen para api, worker y scheduler.
+- **Contenedores de la app**: `read_only`, `cap_drop: [ALL]`, `no-new-privileges` y `tmpfs`
+  para lo temporal. PostgreSQL y Redis corren con sus usuarios (`postgres`, `redis`), no root.
+- **Reinicio**: `restart: unless-stopped` en los 5 servicios; arranque ordenado con
+  `depends_on: service_healthy`. El worker se renueva cada hora (`--max-time=3600`) y Docker lo
+  vuelve a levantar.
+- **Colas y caché** en Redis (con AOF: los jobs pendientes sobreviven a `down`/`up`); las
+  sesiones del panel, en PostgreSQL.
+- **Comprobantes** de pedido: **HTML imprimible** (no PDF) en
+  `storage/app/private/receipts/`; el worker los escribe y la api los lee del volumen
+  `app_storage`.
+- **Logs** a `stderr`: `docker compose logs -f api worker`.
+
+## Configuración (`.env`)
+
+Un único `.env` en la raíz, copiado de `.env.example` (que no contiene secretos reales).
+Compose lo usa para interpolar `compose.yaml` y como `env_file` de api, worker y scheduler.
+
+| Variable | Para qué |
+|---|---|
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Credenciales de la BD (fuente única: `compose.yaml` deriva de ellas `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`) |
+| `REDIS_PASSWORD` | Contraseña de Redis (también la usa Laravel) |
+| `APP_PORT` | Puerto del host para la API (por defecto 8080, siempre en 127.0.0.1) |
+| `APP_KEY`, `JWT_SECRET` | Vacíos: se generan solos y viven en el volumen `app_keys` |
+| `SEED_DEMO` | `true` carga los datos demo en una base vacía; **`false` en producción** |
+
+Si falta una credencial obligatoria, Compose se niega a arrancar con un mensaje
+("Define POSTGRES_PASSWORD en .env"). `.env` no se versiona ni entra en la imagen.
+
+## Perfiles
+
+| Archivos | Proyecto Compose | Para qué |
 |---|---|---|
-| `compose.yaml` | `pedidos-saas-hardened` | Perfil endurecido: sin código montado, sin Vite, solo la API publicada |
-| `compose.yaml` + `compose.dev.yaml` | `pedidos-saas-dev` | Desarrollo: monta `./src`, añade Vite y PostgreSQL en `127.0.0.1` |
-| `docker-compose.yml` (heredado) | `pedidos-saas` | Stack anterior; se retirará con aprobación |
+| `compose.yaml` | `pedidos-saas-hardened` | Perfil endurecido (entrega, servidor) |
+| `compose.yaml` + `compose.dev.yaml` | `pedidos-saas-dev` | Desarrollo: código montado, recarga en caliente, Vite |
 
-Cada perfil tiene **volúmenes propios** (`<proyecto>_postgres_data`, etc.).
-La base de desarrollo heredada `pedidos-saas_postgres_data` no se usa ni se toca.
+Cada perfil tiene sus propios volúmenes (`<proyecto>_postgres_data`, etc.), así que no
+comparten datos. `docker compose` sin `-f` usa siempre el perfil endurecido.
 
-### Servicios y red
-
-```
-           Host Windows
-                │
-        127.0.0.1:${APP_PORT:-8080}        ← único puerto publicado
-                │
- ┌──────────────┼───────────── red frontend (bridge) ─────────────┐
- │        ┌─────▼─────┐                                            │
- │        │   api     │ FrankenPHP (modo clásico) :8080            │
- │        └─────┬─────┘                                            │
- └──────────────┼────────────────────────────────────────────────┘
- ┌──────────────┼─────── red backend (internal: true, sin Internet) ─┐
- │   ┌────────┐ │ ┌───────────┐                                      │
- │   │ worker │ │ │ scheduler │   queue:work redis / schedule:work   │
- │   └───┬────┘ │ └─────┬─────┘                                      │
- │       ▼      ▼       ▼                                            │
- │   ┌──────────────┐  ┌──────────────┐                              │
- │   │ db :5432     │  │ redis :6379  │   solo "expose", sin puertos │
- │   │ postgres:16  │  │ AOF + pass   │   en el host                 │
- │   └──────────────┘  └──────────────┘                              │
- └───────────────────────────────────────────────────────────────────┘
-```
-
-| Servicio | Imagen | Redes | Puerto en el host | Volúmenes |
-|---|---|---|---|---|
-| `api` | `docker/php/Dockerfile` (Fase 2) | frontend, backend | `127.0.0.1:${APP_PORT:-8080}` → 8080 | `app_storage`, `app_keys` |
-| `worker` | la misma | backend | ninguno | `app_storage`, `app_keys` (solo lectura) |
-| `scheduler` | la misma | backend | ninguno | `app_storage`, `app_keys` (solo lectura) |
-| `db` | `postgres:16-alpine` | backend | ninguno | `postgres_data` |
-| `redis` | `redis:7.4-alpine` | backend | ninguno | `redis_data` |
-
-En desarrollo (`compose.dev.yaml`) se añaden `vite` en `127.0.0.1:${VITE_PORT:-5173}`
-y PostgreSQL en `127.0.0.1:${DEV_DB_PORT:-5434}` (5434 para no chocar con el 5433 del stack heredado).
-
-Los comprobantes de pedido se generan como **HTML imprimible** (no PDF) en
-`storage/app/private/receipts/`; el worker los escribe y la API los lee del volumen `app_storage`.
-
-### Configuración (`.env`)
-
-Un único `.env` en la raíz, copiado de `.env.example`. Compose lo usa para
-interpolar `compose.yaml` y como `env_file` de api, worker y scheduler.
-Las credenciales tienen una sola fuente de verdad: `POSTGRES_*` y `REDIS_PASSWORD`;
-las variables `DB_*`/`REDIS_PASSWORD` de Laravel se derivan en `compose.yaml`.
-`APP_KEY` y `JWT_SECRET` van vacíos: los generará el entrypoint (Fase 2).
-
-### Despliegue (objetivo al terminar la Fase 2)
+### Perfil de desarrollo
 
 ```powershell
-git clone <repo> ; cd pedidos-saas
-Copy-Item .env.example .env        # cambia los valores CAMBIAR_...
-docker compose up -d --build       # perfil endurecido
-docker compose ps
+$dev = @('-f', 'compose.yaml', '-f', 'compose.dev.yaml')
+docker compose @dev up -d --build
 ```
 
-Desarrollo:
+| Qué | Dónde |
+|---|---|
+| API (código de `./src` montado; los cambios se ven al guardar) | http://127.0.0.1:8081 (`DEV_APP_PORT`) |
+| Vite (recarga en caliente del panel) | http://127.0.0.1:5173 (`VITE_PORT`) |
+| PostgreSQL para un cliente gráfico | `127.0.0.1:5434` (`DEV_DB_PORT`) |
+| Redis | no se publica |
+
+Diferencias con el endurecido: imagen `pedidos-saas-dev/app:local` (etapa `dev`, con Composer y
+paquetes de desarrollo), `APP_ENV=local`, `APP_DEBUG=true`, sin `read_only`/`cap_drop` y con
+`user: "0:0"` (en Windows, Docker Desktop monta `./src` como root y `appuser` no podría escribir).
+**Nunca uses `compose.dev.yaml` en un servidor.** Los dos perfiles pueden estar levantados a la
+vez (8080 y 8081).
+
+## Ejecutar comandos `php artisan` dentro de los contenedores
+
+> **Importante: en el perfil de desarrollo, todo comando `php` o `php artisan` que lances con
+> `docker compose exec` debe ir precedido de `with-keys`.**
+>
+> ```powershell
+> docker compose @dev exec api with-keys php artisan test
+> docker compose @dev exec api with-keys php artisan route:list
+> docker compose @dev exec api with-keys php artisan tinker
+> ```
+>
+> **Por qué:** `APP_KEY` y `JWT_SECRET` no están en el entorno del contenedor (en `.env` van
+> vacíos). Viven en el volumen `app_keys` (`/var/lib/app-keys`), y el entrypoint solo se los
+> pasa al proceso principal (FrankenPHP, `queue:work` o `schedule:work`). Un
+> `docker compose exec` arranca un proceso **nuevo** que no los hereda, y en desarrollo no hay
+> configuración en caché. Sin las claves, Laravel falla al cifrar o descifrar, y JWT no puede
+> firmar tokens. `with-keys` lee las dos claves del volumen, las exporta **sin imprimirlas** y
+> ejecuta el comando. No hace falta para `composer` ni para comandos que no arrancan Laravel.
+
+**Perfil endurecido:** ahí `with-keys` **no existe** (solo está en la imagen de desarrollo) y
+no hace falta. Con `APP_ENV=production` el entrypoint guarda la configuración en caché al
+arrancar, claves incluidas, en `bootstrap/cache` (en RAM, permisos 700), y los comandos la leen
+de ahí:
 
 ```powershell
-docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+docker compose exec api php artisan config:show queue.default
+docker compose exec scheduler php artisan schedule:list
+docker compose exec api php artisan idempotency:prune
 ```
 
-> **Ojo:** con `compose.yaml` presente, un `docker compose ...` sin `-f` usa el
-> perfil endurecido. Para manejar el stack heredado mientras exista, usa
-> `docker compose -f docker-compose.yml ...`.
+No muestres en pantalla ni en capturas `docker compose config` (sin `--quiet`/`--services`),
+`docker inspect` completo, el contenido de `/var/lib/app-keys` ni `.env`: contienen secretos.
 
-## Instalación desde cero
+## Operación habitual
 
-Requiere Docker Desktop con Docker Compose. Desde PowerShell, en la raíz del
-repositorio, copia la configuración local y prepara las dependencias PHP dentro
-del contenedor. `.env.example` contiene valores locales para Compose, no claves
-reales; genera tus propias claves antes de iniciar la aplicación.
+| Acción | Comando (perfil endurecido; en dev añade `@dev`) |
+|---|---|
+| Ver estado y salud | `docker compose ps` |
+| Ver logs | `docker compose logs -f api worker scheduler` |
+| Parar sin borrar nada | `docker compose stop` (o `down`, que quita contenedores y conserva los volúmenes) |
+| Volver a arrancar | `docker compose up -d` |
+| Reconstruir tras cambiar el código (endurecido) | `docker compose up -d --build` |
+| Reiniciar el worker tras cambiar un job (dev) | `docker compose @dev restart worker` |
+
+> **Nunca uses `docker compose down -v`** (ni `docker volume rm`/`prune`) si quieres conservar
+> datos: `-v` borra la base, Redis, `storage/` y las claves. Con las claves nuevas, los tokens
+> JWT y las cookies cifradas anteriores dejan de valer.
+
+Scripts de verificación (Windows PowerShell 5.1, desde la raíz):
+
+| Script | Qué comprueba |
+|---|---|
+| `scripts\smoke-test.ps1` | `/up`, login JWT, `/me`, `POST /api/pedidos`, `PUT .../estado` y el comprobante. Parámetro `-BaseUrl` (dev: `http://127.0.0.1:8081`) |
+| `scripts\verificar-puertos.ps1` | 5432, 5433, 5434 y 6379 cerrados en el host, y la API respondiendo. Con el perfil dev levantado, el 5434 aparecerá abierto: es lo esperado |
+| `scripts\probar-resiliencia.ps1` | Reinicio automático de worker y Redis, y recuperación tras `docker kill`/`stop` |
+
+## Cómo comprobar el reinicio automático
+
+Los 5 servicios tienen `restart: unless-stopped`. Esto significa: **Docker vuelve a arrancar un
+contenedor cuando su proceso principal termina por sí solo** (un fallo, una caída abrupta o la
+salida del worker cada hora por `--max-time`), **pero no cuando lo detienes tú.**
+
+| Cómo se detiene | ¿Docker lo reinicia? |
+|---|---|
+| El proceso termina por sí solo (fallo, `--max-time`, señal desde dentro del contenedor) | **Sí**, en pocos segundos (medido: 1–4 s) |
+| El proceso muere de golpe por una causa ajena a Docker (SIGKILL del sistema, como en un OOM) | **Sí** |
+| `docker stop`, `docker compose stop` | **No**: es una parada manual |
+| `docker kill` | **No**: en Docker 29 también cuenta como parada manual (comprobado) |
+
+Prueba manual (los comandos son iguales en bash/zsh de Linux y macOS, en Git Bash y en
+PowerShell; se ejecutan desde la raíz del repositorio con el perfil endurecido en marcha):
+
+1. Opcional, en otra terminal, para ver los eventos en directo (cortar con Ctrl+C):
+
+   ```sh
+   docker compose events worker
+   ```
+
+2. Anota cuántas veces se ha reiniciado el worker:
+
+   ```sh
+   docker inspect -f "{{.RestartCount}}" pedidos-saas-hardened-worker-1
+   ```
+
+3. Haz que el proceso principal del worker termine **desde dentro** del contenedor (es lo mismo
+   que ocurre cada hora con `--max-time`: el worker sale ordenadamente con código 0):
+
+   ```sh
+   docker compose exec worker kill -TERM 1
+   ```
+
+4. Espera unos 10 segundos y comprueba:
+
+   ```sh
+   docker compose ps worker
+   docker inspect -f "{{.RestartCount}}" pedidos-saas-hardened-worker-1
+   ```
+
+   Esperado: `Up … seconds (healthy)` y `RestartCount` una unidad mayor. En la terminal de
+   eventos se ven `die` y luego `start`, sin que nadie haya ejecutado `docker start`.
+
+Lo mismo con Redis: `docker compose exec redis kill -TERM 1`. Mientras Redis vuelve, las rutas
+que usan la caché pueden responder 500 durante unos segundos; después vuelven a 200 solas.
+
+Por qué no sirven `docker stop` ni `docker kill` para esta prueba: las dos órdenes pasan por la
+API de Docker, que las registra como parada manual, y `unless-stopped` las respeta. El contenedor se
+queda en `Exited` hasta que lo arranques tú:
+
+```sh
+docker kill pedidos-saas-hardened-worker-1     # o: docker compose stop worker
+docker compose ps worker          # Exited: Docker NO lo reinicia
+docker compose start worker       # recuperación manual (o: docker compose up -d)
+```
+
+Se usa `kill -TERM` y no `kill -KILL` porque el núcleo no deja que un proceso del propio
+contenedor mate con SIGKILL a su PID 1. SIGTERM sí llega, y el worker (con `pcntl`) y Redis lo
+atienden.
+
+Con PowerShell (Windows PowerShell 5.1), `scripts\probar-resiliencia.ps1` hace todo esto
+automáticamente y muestra una línea de tiempo con hora, estado, salud, `RestartCount` y los
+eventos `die`/`start`:
 
 ```powershell
-Copy-Item src/.env.example src/.env
-docker compose build app
-docker compose run --rm --no-deps app composer install --no-interaction
-docker compose run --rm --no-deps app php artisan key:generate --force
-docker compose run --rm --no-deps app php artisan jwt:secret --force
-docker compose up --build -d
-docker compose exec -T app php artisan migrate --force
-docker compose exec -T app php artisan db:seed --class=RestaurantDemoSeeder --force
-docker compose exec -T db createdb -U pedidos pedidos_saas_test
-docker compose exec -T app php artisan test
-docker compose exec -T vite npm run build
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\probar-resiliencia.ps1
+.\scripts\probar-resiliencia.ps1 -Pruebas salida-worker,kill-worker    # solo algunas pruebas
 ```
 
-El servicio `vite` instala las dependencias JavaScript al arrancar. La base
-`pedidos_saas_test` se crea una sola vez; si ya existe, omite `createdb`.
-La base normal de desarrollo es `pedidos_saas`; no uses `migrate:fresh` ni
-`migrate:rollback` contra ella. El `.env` local no se versiona; cambia los
-valores de demostración antes de desplegar.
+Además, la prueba opcional `-Pruebas sigkill-host-worker` simula una caída abrupta real
+(SIGKILL enviado desde la máquina virtual de Docker, sin `docker kill`). Usa `--pid=host`, por
+eso no va en las pruebas por defecto; detalles y riesgos en `docs/informe/05-fase4.md`, 5.3.1.
 
-## Servicios locales
-
-Requiere Docker Desktop con Docker Compose. Ejecuta `docker compose up --build`;
-el servicio `vite` instala las dependencias JavaScript y sirve los recursos en
-el puerto `5173`, sin instalar Node en Windows. Luego ejecuta
-`docker compose exec app php artisan migrate --force` y
-`docker compose exec app php artisan db:seed --class=RestaurantDemoSeeder --force`.
-La API queda en `http://localhost:8000`, PostgreSQL en el puerto `5433`, y los
-menús públicos en `http://localhost:8000/la-perla` y
-`http://localhost:8000/don-mario`.
+En el perfil de desarrollo, añade `-f compose.yaml -f compose.dev.yaml` a los comandos
+`docker compose` y usa el contenedor `pedidos-saas-dev-worker-1`.
 
 ## Autenticación JWT
 
-El secreto JWT vive en `src/.env` y no se guarda en Git. Si necesitas generarlo
-de nuevo, ejecuta `docker compose exec app php artisan jwt:secret --force`.
-Los tokens vencen después de 60 minutos.
+`JWT_SECRET` se genera en el primer arranque y se guarda en el volumen `app_keys`; no está en
+Git ni en `.env`. Se conserva entre `down`/`up`. Para cambiarlo (invalida todos los tokens),
+pon un valor propio en `JWT_SECRET` de `.env` y recrea los servicios. Los tokens vencen a los
+60 minutos (`JWT_TTL`).
 
 - `POST /api/auth/login`: recibe `email` y `password`; devuelve `access_token`,
   `token_type` y `expires_in`. Se permiten hasta 5 intentos por minuto y por IP.
 - `GET /api/auth/me`: requiere `Authorization: Bearer <access_token>`; devuelve
   usuario, rol y restaurante.
-- `POST /api/auth/logout`: requiere el mismo encabezado e invalida el token.
+- `POST /api/auth/logout`: requiere el mismo encabezado e invalida el token (la lista negra
+  vive en la caché de Redis).
 
-Usuarios de demostración (contraseña `password`):
+Usuarios de demostración (solo con `SEED_DEMO=true`; contraseña `password`):
 
 - `admin@la-perla.test` y `empleado@la-perla.test`
 - `admin@don-mario.test` y `empleado@don-mario.test`
+
+Menús públicos de la demo: http://127.0.0.1:8080/la-perla y http://127.0.0.1:8080/don-mario.
 
 ## Pruebas (ejecución segura)
 
@@ -160,6 +310,17 @@ el Redis ni el worker de desarrollo. Además `tests/TestCase.php` aborta antes d
 ejecutar nada si `$_SERVER`, `$_ENV`, `getenv()` o la configuración de Laravel
 apuntan a otra base. No pases `-e DB_DATABASE=...` ni edites `phpunit.xml` para
 cambiar la base: la guardia lo impedirá a propósito.
+
+## Solución de problemas
+
+| Síntoma | Causa probable |
+|---|---|
+| `required variable POSTGRES_PASSWORD is missing a value` | Falta `.env` o esa variable |
+| La api tarda en quedar `healthy` la primera vez | Migraciones y datos demo; tiene un margen de 120 s |
+| `Bind for 127.0.0.1:8080 failed: port is already allocated` | Otro programa usa el puerto: cambia `APP_PORT` en `.env` |
+| Error de clave de cifrado (`APP_KEY`) o de JWT en un `exec` del perfil dev | Falta `with-keys` delante de `php artisan` |
+| `executable file not found` al usar `with-keys` | Lo usaste en el perfil endurecido: ahí no existe ni hace falta |
+| `curl` en Windows PowerShell 5.1 no se comporta como el de Linux | Es un alias de `Invoke-WebRequest`: usa `curl.exe` o `Invoke-RestMethod` |
 
 ## Aislamiento multitenant
 
@@ -220,14 +381,14 @@ Los pedidos nuevos siempre empiezan con pago `pendiente`; los campos de estado,
 fecha, referencia y tenant que el cliente agregue al cuerpo no se toman como fuente
 de verdad. Una transferencia debe registrarse pagada antes de `en_preparacion`; un
 pago en efectivo debe registrarse antes de `entregado`. Cancelar un pedido pagado
-lo marca `reembolsado` y devuelve sus existencias en la misma transacciÃ³n.
+lo marca `reembolsado` y devuelve sus existencias en la misma transacción.
 
 ### Probar un pedido desde PowerShell
 
 Con Docker en marcha, inicia sesión como admin y guarda el token:
 
 ```powershell
-$login = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/auth/login `
+$login = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/auth/login `
   -ContentType 'application/json' `
   -Body (@{ email = 'admin@la-perla.test'; password = 'password' } | ConvertTo-Json)
 $headers = @{ Authorization = "Bearer $($login.access_token)" }
@@ -236,7 +397,7 @@ $headers = @{ Authorization = "Bearer $($login.access_token)" }
 Crea un producto (puedes omitirlo y usar uno de `GET /api/products`):
 
 ```powershell
-$product = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/products `
+$product = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/products `
   -Headers $headers -ContentType 'application/json' `
   -Body (@{ name = 'Ceviche demo'; description = 'Ceviche fresco'; price = 8.50; available = $true; stock = 10 } | ConvertTo-Json)
 ```
@@ -244,20 +405,20 @@ $product = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/product
 Crea el pedido, lista pedidos, revisa el detalle y avanza por los estados:
 
 ```powershell
-$order = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/orders `
+$order = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/orders `
   -Headers $headers -ContentType 'application/json' `
   -Body (@{ customer_name = 'Ana'; customer_phone = '0991234567'; payment_method = 'efectivo'; items = @(@{ product_id = $product.data.id; quantity = 2 }) } | ConvertTo-Json -Depth 5)
 $orderId = $order.data.id
-Invoke-RestMethod -Uri 'http://localhost:8000/api/orders?status=recibido' -Headers $headers
-Invoke-RestMethod -Uri "http://localhost:8000/api/orders/$orderId" -Headers $headers
+Invoke-RestMethod -Uri 'http://127.0.0.1:8080/api/orders?status=recibido' -Headers $headers
+Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/orders/$orderId" -Headers $headers
 foreach ($status in @('confirmado', 'en_preparacion', 'listo')) {
-  Invoke-RestMethod -Method Patch -Uri "http://localhost:8000/api/orders/$orderId/status" `
+  Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:8080/api/orders/$orderId/status" `
   -Headers $headers -ContentType 'application/json' -Body (@{ status = $status } | ConvertTo-Json)
 }
-Invoke-RestMethod -Method Post -Uri "http://localhost:8000/api/orders/$orderId/payment" `
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/orders/$orderId/payment" `
   -Headers $headers -ContentType 'application/json' `
   -Body (@{ reference = 'EF-123' } | ConvertTo-Json)
-Invoke-RestMethod -Method Patch -Uri "http://localhost:8000/api/orders/$orderId/status" `
+Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:8080/api/orders/$orderId/status" `
   -Headers $headers -ContentType 'application/json' -Body (@{ status = 'entregado' } | ConvertTo-Json)
 ```
 
@@ -288,7 +449,7 @@ Ejemplo PowerShell para consultar el menú y enviar un pedido de invitado:
 
 ```powershell
 $slug = 'la-perla'
-$menu = Invoke-RestMethod -Uri "http://localhost:8000/api/public/restaurants/$slug/menu"
+$menu = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/public/restaurants/$slug/menu"
 $product = $menu.products[0]
 $body = @{
   customer_name = 'Ana'
@@ -297,10 +458,10 @@ $body = @{
   items = @(@{ product_id = $product.id; quantity = 2 })
 } | ConvertTo-Json -Depth 5
 $receipt = Invoke-RestMethod -Method Post `
-  -Uri "http://localhost:8000/api/public/restaurants/$slug/orders" `
+  -Uri "http://127.0.0.1:8080/api/public/restaurants/$slug/orders" `
   -ContentType 'application/json' -Body $body
 $receipt.order_number
-$track = Invoke-RestMethod -Uri "http://localhost:8000/api/public/restaurants/$slug/orders/$($receipt.order_number)"
+$track = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/public/restaurants/$slug/orders/$($receipt.order_number)"
 $track.payment_status
 ```
 
@@ -309,7 +470,7 @@ vuelve a consultar los productos del restaurante y determina el total final.
 
 ## Panel del personal (paso 7B)
 
-Abre `http://localhost:8000/panel/login` e inicia sesion con el correo y la
+Abre `http://127.0.0.1:8080/panel/login` e inicia sesion con el correo y la
 contrasena de demostracion documentados arriba. El token JWT y su vencimiento
 se guardan en `sessionStorage` de esa pestana. Al vencer, ser rechazado por la
 API o cerrar sesion, el panel regresa al login. No se guarda un tenant en la
@@ -328,9 +489,12 @@ URL: el panel obtiene usuario, restaurante, rol y tema desde `GET /api/auth/me`.
   comparten la vista; las opciones administrativas se muestran segun el rol
   devuelto por la API. Los datos se insertan como texto, no como HTML.
 
-El frontend usa el servicio `vite` de Docker en `http://localhost:5173`; no hace
-falta instalar Node en Windows. Las pruebas del panel se ejecutan con
-`docker compose exec app php artisan test` y usan `pedidos_saas_test`.
+En el perfil endurecido, los recursos del panel vienen ya compilados en la imagen
+(`public/build`). En el perfil de desarrollo, el servicio `vite` los sirve con recarga
+en caliente en `http://127.0.0.1:5173` y el panel se abre en
+`http://127.0.0.1:8081/panel/login`; no hace falta instalar Node en Windows. Las
+pruebas del panel se ejecutan con
+`docker compose @dev exec -T api with-keys php artisan test` y usan `pedidos_saas_test`.
 
 El login usa un tema gris neutro hasta validar la cuenta. El menu ofrece filtros
 por categoria, busqueda y el boton “Cargar mas”; los productos ya agregados
@@ -381,20 +545,20 @@ Para probar inventario desde PowerShell, crea un producto con stock finito y
 consulta su stock en la API autenticada:
 
 ```powershell
-$product = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/products `
+$product = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/products `
   -Headers $headers -ContentType 'application/json' `
   -Body (@{ name = 'Pizza con stock'; category = 'Pizzas'; price = 9; stock = 3 } | ConvertTo-Json)
 
-$order = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/orders `
+$order = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/orders `
   -Headers $headers -ContentType 'application/json' `
   -Body (@{ customer_name = 'Ana'; customer_phone = '0991234567'; payment_method = 'transferencia'; items = @(@{ product_id = $product.data.id; quantity = 2 }) } | ConvertTo-Json -Depth 5)
 $orderId = $order.data.id
 
-Invoke-RestMethod -Method Patch -Uri "http://localhost:8000/api/orders/$orderId/status" `
+Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:8080/api/orders/$orderId/status" `
   -Headers $headers -ContentType 'application/json' -Body (@{ status = 'confirmado' } | ConvertTo-Json)
-Invoke-RestMethod -Method Post -Uri "http://localhost:8000/api/orders/$orderId/payment" `
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/orders/$orderId/payment" `
   -Headers $headers -ContentType 'application/json' -Body (@{ reference = 'TRX-2026-001' } | ConvertTo-Json)
-Invoke-RestMethod -Method Patch -Uri "http://localhost:8000/api/orders/$orderId/status" `
+Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:8080/api/orders/$orderId/status" `
   -Headers $headers -ContentType 'application/json' -Body (@{ status = 'en_preparacion' } | ConvertTo-Json)
 ```
 
@@ -402,13 +566,13 @@ Para comprobar una cancelacion pagada y el reembolso automatico, crea otro pedid
 en estado inicial, registra el pago y cancela como admin:
 
 ```powershell
-$cancelOrder = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/orders `
+$cancelOrder = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/orders `
   -Headers $headers -ContentType 'application/json' `
   -Body (@{ customer_name = 'Luis'; customer_phone = '0997654321'; payment_method = 'efectivo'; items = @(@{ product_id = $product.data.id; quantity = 1 }) } | ConvertTo-Json -Depth 5)
 $cancelId = $cancelOrder.data.id
-Invoke-RestMethod -Method Post -Uri "http://localhost:8000/api/orders/$cancelId/payment" `
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/orders/$cancelId/payment" `
   -Headers $headers -ContentType 'application/json' -Body (@{} | ConvertTo-Json)
-Invoke-RestMethod -Method Patch -Uri "http://localhost:8000/api/orders/$cancelId/status" `
+Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:8080/api/orders/$cancelId/status" `
   -Headers $headers -ContentType 'application/json' -Body (@{ status = 'cancelado' } | ConvertTo-Json)
 ```
 
@@ -439,12 +603,14 @@ la respuesta exitosa se guardan en una transacción. Las claves vencen a las 24
 horas. La poda usa Eloquent `Prunable`; el comando manual es:
 
 ```powershell
-docker compose exec -T app php artisan idempotency:prune
+docker compose exec -T api php artisan idempotency:prune                    # perfil endurecido
+docker compose @dev exec -T api with-keys php artisan idempotency:prune     # perfil de desarrollo
 ```
 
-La tarea diaria está registrada en el scheduler de Laravel. El contenedor actual
-no ejecuta un proceso de scheduler, por lo que para automatizarla hay que correr
-`php artisan schedule:work` o configurar cron que invoque `schedule:run` cada minuto.
+La tarea diaria está registrada en el scheduler de Laravel y la ejecuta el servicio
+`scheduler` (`php artisan schedule:work`), sin cron. Para ver las tareas programadas:
+`docker compose exec scheduler php artisan schedule:list`. La ejecución real de las
+tareas diarias no se ha verificado (ver `docs/informe/05-fase4.md`).
 
 Ejemplo de replay autenticado desde PowerShell (usa un producto existente):
 
@@ -458,9 +624,9 @@ $orderBody = @{
   payment_method = 'efectivo'
   items = @(@{ product_id = 1; quantity = 1 })
 } | ConvertTo-Json -Depth 5
-$first = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/orders `
+$first = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/orders `
   -Headers $orderHeaders -ContentType 'application/json' -Body $orderBody
-$replay = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/orders `
+$replay = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/orders `
   -Headers $orderHeaders -ContentType 'application/json' -Body $orderBody
 ```
 
@@ -491,10 +657,10 @@ cambiar su estado por el endpoint español:
 $key = [guid]::NewGuid().ToString()
 $headers['Idempotency-Key'] = $key
 $body = @{ customer_name = 'Ana'; customer_phone = '0991234567'; payment_method = 'efectivo'; items = @(@{ product_id = 1; quantity = 1 }) } | ConvertTo-Json -Depth 5
-$first = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/pedidos -Headers $headers -ContentType 'application/json' -Body $body
-$replay = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/pedidos -Headers $headers -ContentType 'application/json' -Body $body
+$first = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/pedidos -Headers $headers -ContentType 'application/json' -Body $body
+$replay = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/pedidos -Headers $headers -ContentType 'application/json' -Body $body
 $id = $first.data.id
-Invoke-RestMethod -Method Put -Uri "http://localhost:8000/api/pedidos/$id/estado" -Headers $headers -ContentType 'application/json' -Body (@{ estado = 'confirmado' } | ConvertTo-Json)
+Invoke-RestMethod -Method Put -Uri "http://127.0.0.1:8080/api/pedidos/$id/estado" -Headers $headers -ContentType 'application/json' -Body (@{ estado = 'confirmado' } | ConvertTo-Json)
 ```
 
 ## Imagenes, notificaciones y colas (paso 8C)
@@ -507,27 +673,22 @@ el arranque del contenedor. Sin imagen personalizada, el menu busca una imagen
 en `public/images/restaurants` normalizando tildes, `ñ`, mayusculas y espacios.
 Los archivos existentes se conservan; no se renombran automaticamente.
 
-En Railway, monta un volumen persistente en
-`/var/www/html/storage/app/public` (o en la ruta equivalente de la aplicacion).
-Sin ese volumen las imagenes subidas se pierden al recrear o desplegar el
-servicio. Si el servicio de cola tambien necesita compartir archivos con el
-servicio web, ambos deben usar almacenamiento compartido.
+Las imagenes subidas y los comprobantes viven en el volumen nombrado `app_storage`
+(montado en `/var/www/html/storage`), que comparten api, worker y scheduler: se
+conservan al recrear los contenedores (`down`/`up`) y solo se pierden con `down -v`.
 
-La cola usa PostgreSQL mediante `QUEUE_CONNECTION=database`; no requiere Redis.
-En desarrollo, inicia el worker con:
+La cola usa Redis (`QUEUE_CONNECTION=redis`, fijado en `compose.yaml`). El servicio
+`worker` la procesa con `php artisan queue:work redis --tries=3 --sleep=3 --max-time=3600`
+y arranca solo con `docker compose up -d`; no hay que iniciarlo a mano. Cada hora
+termina por `--max-time` y Docker lo vuelve a levantar (`restart: unless-stopped`).
+Tras cambiar el código de un job en el perfil de desarrollo, reinicia el worker con
+`docker compose @dev restart worker`.
 
-```powershell
-docker compose up -d queue
-# Alternativa dentro del contenedor app:
-docker compose exec -T app php artisan queue:work --tries=3 --max-time=3600
-```
-
-En Railway configura un segundo servicio desde el mismo repositorio, con las
-mismas variables de entorno y el comando
-`php artisan queue:work --tries=3 --max-time=3600`. La aplicacion usa
-`MAIL_MAILER=log` por defecto: no envia correo SMTP real; los mensajes se
-escriben en `storage/logs/laravel.log`. Configura un mailer real solo cuando
-quieras enviar correos a clientes.
+La aplicacion usa `MAIL_MAILER=log`: no envia correo SMTP real. Con
+`LOG_CHANNEL=stderr` los mensajes deberian verse en `docker compose logs worker`
+(no verificado con un correo real). Configura un mailer real solo cuando quieras
+enviar correos a clientes; entonces el worker necesitaria salida a Internet (hoy
+solo esta en la red interna `backend`).
 
 Los pedidos aceptan `customer_email` opcional. Sin correo se conserva un evento
 con estado `omitida`; con correo se registran intentos y resultado en
@@ -538,6 +699,5 @@ muestra el historial y permite abrir el comprobante. `GET
 JWT y pertenecen al tenant autenticado. El comprobante se genera como HTML
 imprimible; no se instalo ni se genero un PDF.
 
-El scheduler registra la poda diaria de jobs fallidos antiguos. Para ejecutarlo
-en un entorno sin scheduler administrado, configura cron para invocar
-`php artisan schedule:run` cada minuto.
+El scheduler registra también la poda diaria de jobs fallidos antiguos
+(`queue:prune-failed --hours=168`); la ejecuta el servicio `scheduler`.

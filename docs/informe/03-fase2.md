@@ -319,8 +319,8 @@ contenedor.
 |---|---|---|
 | `dockerfile` (raíz) | **Borrado** | Huérfano, referenciaba `docker/start.sh` (inexistente) y en Windows choca con `Dockerfile` por las mayúsculas (H13). Ningún otro archivo lo usaba |
 | `docker/app/start.sh` | **Borrado** | Nadie lo usaba; solo lo referenciaba el `dockerfile` de la raíz. Lo sustituye `docker/php/entrypoint.sh` |
-| `docker/app/Dockerfile` | **Se conserva** (por indicación) | `docker-compose.yml` lo usa en su `build`; el stack heredado `pedidos-saas` sigue en marcha |
-| `docker-compose.yml` | **Se conserva** (por indicación) | Stack heredado; contiene la contraseña literal (H1). Retirarlo junto con `docker/app/Dockerfile` cuando se respalde su base |
+| `docker/app/Dockerfile` | Se conservó en esta fase (por indicación). **Borrado en el cierre** ([06-cierre.md](06-cierre.md), sección 3) | `docker-compose.yml` lo usaba en su `build`; el stack heredado `pedidos-saas` seguía en marcha |
+| `docker-compose.yml` | Se conservó en esta fase (por indicación). **Borrado en el cierre** ([06-cierre.md](06-cierre.md), sección 3) | Stack heredado; contenía la contraseña literal (H1) |
 
 ---
 

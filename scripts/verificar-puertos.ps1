@@ -9,7 +9,9 @@
      porque en Windows puede ir por IPv6). Muestra "cerrado" o "ABIERTO".
   2. Si un puerto esta ABIERTO, dice que contenedor lo publica
      (docker ps --filter publish=PUERTO), para distinguir el perfil
-     endurecido de otros stacks (por ejemplo el heredado, que publica 5433).
+     endurecido de otros stacks (por ejemplo los contenedores antiguos del
+     stack heredado "pedidos-saas", que publicarian 5433 si se arrancan a
+     mano con docker start; su docker-compose.yml ya se retiro).
   3. Confirma que GET /up en el puerto de la API (8080) responde 200 en
      127.0.0.1 y en localhost.
   4. Informativo: prueba la API en las IPv4 de la red local del equipo; debe
