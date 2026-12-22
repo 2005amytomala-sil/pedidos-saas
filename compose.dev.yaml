@@ -1,0 +1,64 @@
+# =============================================================================
+# pedidos-saas · override de DESARROLLO (se combina con compose.yaml)
+#
+# Uso:  docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+#
+# - Nombre de proyecto propio (pedidos-saas-dev): sus volúmenes son
+#   pedidos-saas-dev_*, distintos del perfil endurecido y de la base de
+#   desarrollo heredada (pedidos-saas_postgres_data, que NO se toca).
+#   Consecuencia: la primera vez arranca con una base vacía.
+# - Añade: bind mount de ./src, el servicio vite y puertos SOLO en 127.0.0.1.
+# - Nunca usar este archivo en el perfil endurecido.
+# =============================================================================
+name: pedidos-saas-dev
+
+services:
+  api:
+    environment:
+      APP_ENV: local
+    volumes:
+      # Código montado desde Windows: los cambios se ven sin reconstruir.
+      - ./src:/var/www/html
+      # vendor/ en un volumen: la primera vez Docker copia el de la imagen.
+      - dev_vendor:/var/www/html/vendor
+      # storage/ sigue en app_storage (heredado de compose.yaml).
+    # TODO(F2): con usuario no root, comprobar permisos de escritura sobre el
+    # bind mount de Windows (storage/, bootstrap/cache/); ajustar UID si falla.
+
+  worker:
+    environment:
+      APP_ENV: local
+    volumes:
+      - ./src:/var/www/html
+      - dev_vendor:/var/www/html/vendor
+
+  scheduler:
+    environment:
+      APP_ENV: local
+    volumes:
+      - ./src:/var/www/html
+      - dev_vendor:/var/www/html/vendor
+
+  # Servidor de desarrollo de Vite (recarga en caliente de Blade/Alpine/Tailwind).
+  vite:
+    image: node:22-alpine
+    working_dir: /var/www/html
+    command: ["sh", "-c", "npm install && npm run dev -- --host 0.0.0.0"]
+    volumes:
+      - ./src:/var/www/html
+      - vite_node_modules:/var/www/html/node_modules
+    ports:
+      - "127.0.0.1:${VITE_PORT:-5173}:5173"
+    # Solo frontend: necesita Internet para npm install y no habla con db/redis.
+    networks:
+      - frontend
+
+  db:
+    ports:
+      # Para un cliente gráfico (DBeaver, pgAdmin). Por defecto 5434 para no
+      # chocar con el stack heredado, que publica 5433.
+      - "127.0.0.1:${DEV_DB_PORT:-5434}:5432"
+
+volumes:
+  dev_vendor:
+  vite_node_modules:

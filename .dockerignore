@@ -1,5 +1,71 @@
+# =============================================================================
+# Lo que NUNCA entra en el contexto de build (ni, por tanto, en la imagen).
+# El contexto es la raíz del repo (compose.yaml → build.context: .).
+# =============================================================================
+
+# --- Git y editores ---
 .git
+.gitignore
+.gitattributes
+**/.vscode
+**/.idea
+**/.claude
+**/.DS_Store
+**/Thumbs.db
+
+# --- Secretos: ningún .env (raíz ni src/), claves ni credenciales ---
 .env
+.env.*
+**/.env
+**/.env.*
+src/auth.json
+**/*.key
+**/*.pem
+src/storage/*.key
+
+# --- Dependencias: se instalan DENTRO del build (Fase 2) ---
 src/vendor
-src/node_modules
+**/node_modules
+
+# --- Artefactos generados en el host ---
+src/public/build
+src/public/hot
+src/public/storage
+src/bootstrap/cache/*.php
+
+# --- storage/: datos de ejecución (viven en el volumen app_storage) ---
+# Se excluye el contenido pero se conservan los .gitignore para mantener
+# la estructura de carpetas que Laravel espera.
+src/storage/app/private/*
+src/storage/app/public/*
+src/storage/framework/cache/data/*
+src/storage/framework/cache/locks/*
+src/storage/framework/sessions/*
+src/storage/framework/testing/*
+src/storage/framework/views/*
 src/storage/logs/*
+src/storage/pail
+!src/storage/**/.gitignore
+
+# --- Pruebas y herramientas de desarrollo ---
+src/tests
+src/phpunit.xml
+src/.phpunit.result.cache
+src/.phpunit.cache
+src/database/*.sqlite
+
+# --- Respaldos y volcados de base de datos (pueden tener datos reales) ---
+*.sql
+*.sql.gz
+*.dump
+
+# --- Orquestación y documentación (no hacen falta dentro de la imagen) ---
+compose*.yaml
+docker-compose*.yml
+docs
+scripts
+README.md
+requerimientos.md
+src/README.md
+src/AGENTS.md
+src/CLAUDE.md
