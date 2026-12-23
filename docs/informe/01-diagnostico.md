@@ -10,8 +10,13 @@ por variable y nunca por su valor.
 
 > **Nota posterior (2026-12-22):** este documento es la foto del estado "Antes" y no se ha
 > reescrito. `docker-compose.yml`, `dockerfile` (raíz), `docker/app/Dockerfile` y
-> `docker/app/start.sh` ya no existen en el repositorio: los dos últimos se retiraron en la Fase 2
-> y los otros dos en el cierre ([06-cierre.md](06-cierre.md), sección 3).
+> `docker/app/start.sh` ya no existen en el repositorio: `dockerfile` (raíz) y `docker/app/start.sh`
+> se retiraron en la Fase 2, y `docker-compose.yml` y `docker/app/Dockerfile` en el cierre
+> ([06-cierre.md](06-cierre.md), sección 3).
+>
+> Capturas de este estado "Antes": `evidencias/fase_0/Captura de pantalla 2026-12-21 175156.png`
+> y `… 175210.png` (puertos en `0.0.0.0`, imágenes de 966 MB, `root`, 5433 abierto). Se describen
+> en [06-cierre.md](06-cierre.md), sección 6, "Capturas complementarias".
 
 Archivos revisados: `docker-compose.yml`, `dockerfile` (raíz), `docker/app/Dockerfile`,
 `docker/app/start.sh`, `.dockerignore`, `.gitignore`, `src/.gitignore`,

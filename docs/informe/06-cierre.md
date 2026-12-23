@@ -6,7 +6,13 @@ Base: [01-diagnostico.md](01-diagnostico.md) a [05-fase4.md](05-fase4.md).
 > **Estado del documento:** perfil de desarrollo y H27 (bloque 1, secciones 1–2), limpieza
 > (bloque 2, sección 3), respaldo opcional (sección 4) y tabla "Antes vs Después" (bloque 4,
 > sección 5) y lista de cotejo de los 9 criterios (sección 6): completos. **Pendiente:**
-> Fase 5 (clon limpio y flujo E2E en una máquina ajena) y las capturas de la sección 6.
+> Fase 5 (clon limpio y flujo E2E en una máquina ajena) y las capturas que se listan en la
+> sección 6 ("Capturas que faltan").
+>
+> **Actualización (auditoría final, 2026-12-22):** la sección 6 cita ya las capturas de
+> `evidencias/perfil_dev/` y `evidencias/cierre_mismo_equipo/`. **Las de `cierre_mismo_equipo/` se tomaron en este mismo
+> equipo** (`C:\proyectos\pedidos-saas`, perfil endurecido ya en marcha), **no** en la máquina
+> ajena: no cuentan como la Fase 5, que sigue pendiente.
 >
 > Alcance del bloque 2 (con autorización expresa): borrado de `docker-compose.yml` y
 > `docker/app/Dockerfile` y corrección de referencias. Sin build, up, down, kill ni stop; sin
@@ -63,6 +69,14 @@ arrancaría, pero cualquier otra escritura en `src` fallaría). El perfil endure
 | Recarga en caliente | Un campo temporal en `GET /api/estado` apareció al instante en el 8081 (sin build ni reinicio, `RestartCount=0`) y **no** en el 8080. Revertido: `git diff -- src/routes/api.php` vacío |
 | `php artisan test` | **64 passed (474 assertions)** en 19 s, tras la corrección de H27 |
 | Prueba de humo (8081) | TODO OK (login, `/me`, `POST /api/pedidos` 201, `PUT .../estado` 200, comprobante 200) |
+
+Capturas (`evidencias/perfil_dev/`):
+
+| Captura | Qué muestra |
+|---|---|
+| `Captura de pantalla 2026-12-22 020537.png` | `docker compose -f compose.yaml -f compose.dev.yaml ps`: los 6 servicios de `pedidos-saas-dev`, con api en `127.0.0.1:8081`, db en `127.0.0.1:5434` y vite en `127.0.0.1:5173`; api, db, redis, worker y scheduler `(healthy)` |
+| `Captura de pantalla 2026-12-22 020636.png` | `Test-NetConnection 127.0.0.1` a 5434 y 5173 → `True` (puertos **solo de desarrollo**, abiertos a propósito con el perfil dev levantado) |
+| `Captura de pantalla 2026-12-22 020715.png` | `exec api with-keys php artisan test`: **64 passed (474 assertions)** en 18,80 s |
 
 ---
 
@@ -285,7 +299,7 @@ con el perfil en marcha; **parcial** o **no verificado** se explica en la column
 | 10 | Redis | No existía; colas y caché en PostgreSQL | Redis 7.4 con contraseña y AOF; `phpredis`; tabla `jobs` de PostgreSQL = 0 | Verificado | 03 §3.3 |
 | 11 | Scheduler | No existía | Servicio `scheduler` (`schedule:work`), healthy, 2 tareas diarias programadas | Parcial: la ejecución real de las tareas diarias **no se verificó** | 05 §1.2 |
 | 12 | Healthchecks | Solo `db` | Los 5 servicios con healthcheck y `(healthy)` | Verificado. Límites: `/up` no mira BD/Redis; la sonda del worker no detecta un worker colgado | 05 §1 |
-| 13 | Reinicio | Sin `restart`; el worker se paró a la hora (`Exited 0`) y nadie lo levantó (observado) | `unless-stopped`: salida limpia → reinicio en 2,7 s; SIGKILL desde la VM → reinicio en ~1 s; `docker kill`/`stop` se respetan como paradas manuales | Verificado. OOM real y reinicio del motor: no probados | 05 §4–5 |
+| 13 | Reinicio | Sin `restart`; el worker se paró a la hora (`Exited 0`) y nadie lo levantó (observado) | `unless-stopped`: salida limpia → reinicio en 2,7 s; SIGKILL desde la VM → reinicio en ~1 s; `docker kill`/`stop` se respetan como paradas manuales; salida real por `--max-time` → reinicio sin intervención | Verificado. OOM real: no probado | 05 §4–5; captura `cierre_mismo_equipo/…023333.png` |
 | 14 | Arranque ordenado | `app` esperaba a `db` | db/redis healthy → api healthy → worker/scheduler | Verificado (`docker compose events`) | 05 §5.4 |
 | 15 | Persistencia de `storage/` | Bind mount de Windows | Volumen `app_storage`; comprobantes e imágenes sobreviven a `down`/`up` | Verificado | 03, 05 §5.5 |
 | 16 | Puesta en marcha | Manual: composer install, key:generate, jwt:secret, migrate, seed | Copiar `.env` y `docker compose up -d --build`: claves, migraciones y seed automáticos | Parcial: verificado en este equipo. **Clon limpio en otra máquina (Fase 5): no verificado**; primer arranque dentro de los 120 s: no medido | 03, 05 §10 |
@@ -306,15 +320,23 @@ lado de cada una se indica qué muestra.
 
 | # | Criterio (literal) | Marca | Evidencia | Observaciones |
 |---|---|---|---|---|
-| 1 | Estructura declarativa y secretos: compose.yaml define services, networks, volumes y env_file. El repositorio incluye .env.example y no expone archivos .env ni credenciales reales. | **Parcial** | `compose.yaml` (services, networks, volumes y `env_file: .env` en `x-app`). Capturas `fase_1/…203023.png` (`config --services/--networks/--volumes`), `fase_1/…203138.png` (`git ls-files` sin `.env`, `git check-ignore` de `.env` y `src/.env`, `.env.example` con marcadores `CAMBIAR_…` y `APP_KEY=`/`JWT_SECRET=` vacíos). Comprobado hoy: 0 archivos versionados actuales contienen la contraseña antigua; ningún `.env` se versionó nunca en ninguna rama | Los archivos actuales cumplen. Falta un punto: la contraseña de desarrollo anterior **sigue en el historial de Git** (en `docker-compose.yml` y `src/.env.example` de commits antiguos), y sigue siendo válida para la base heredada `pedidos-saas_postgres_data`. Para pasar a **Sí**: considerarla expuesta, no reutilizarla en ningún `.env` y retirar o cambiar la base heredada. Reescribir el historial lo decides tú |
+| 1 | Estructura declarativa y secretos: compose.yaml define services, networks, volumes y env_file. El repositorio incluye .env.example y no expone archivos .env ni credenciales reales. | **Parcial** | `compose.yaml` (services, networks, volumes y `env_file: .env` en `x-app`). Capturas `fase_1/…203023.png` (`config --services/--networks/--volumes`), `fase_1/…203138.png` (`git ls-files` sin `.env`, `git check-ignore` de `.env` y `src/.env`, `.env.example` con marcadores `CAMBIAR_…` y `APP_KEY=`/`JWT_SECRET=` vacíos). Comprobado hoy: 0 archivos versionados actuales contienen la contraseña antigua; ningún `.env` se versionó nunca en ninguna rama | Los archivos actuales cumplen. Falta un punto: la contraseña de desarrollo anterior **sigue en el historial de Git** (en `docker-compose.yml`, `src/.env.example` y `src/phpunit.xml` de commits antiguos). Decisión: **no se reescribe el historial**; el riesgo residual se documenta más abajo ("Riesgo residual: contraseña antigua en el historial de Git") |
 | 2 | Despliegue limpio reproducible: al clonar y copiar .env.example a .env, el proyecto levanta sin editar código fuente mediante docker compose up -d --build. | **No verificado** (Fase 5) | En este equipo, el primer `up` del perfil generó las claves, migró y sembró sin pasos manuales (03 §3.3). README, "Inicio rápido" | Falta la prueba real: `git clone` en una carpeta o máquina nueva, `copy .env.example .env` y `docker compose up -d --build`, con volúmenes vacíos. Tampoco se midió el primer arranque dentro de los 120 s del `start_period` (05 §10). Nota: hay que editar `.env` (contraseñas), no código fuente |
 | 3 | Multi-stage build optimizado: el Dockerfile separa fase de compilación y runtime, incluye .dockerignore y excluye herramientas de compilación y dependencias de desarrollo. | **Sí** | `docker/php/Dockerfile`: etapas `php-base`, `vendor` (Composer `--no-dev`), `assets` (Node) y `runtime`; `.dockerignore`. En la imagen: sin `composer`, `git`, `node`, `npm`, `install-php-extensions`, `tests/` ni `phpunit.xml`; 477 MB frente a 966 MB (03 §2–3). Capturas `fase_2/…224424.png` y `…224436.png` (477 MB) y `fase_2/…224500.png` y `…224513.png` (`docker history`: `USER appuser`, capas) | Las etapas `vendor-dev` y `dev` existen al final del Dockerfile solo para el perfil de desarrollo. El perfil endurecido construye `target: runtime` y no las incluye. Ninguna captura muestra la ausencia de composer/git/node (está en el texto de 03 §3.2); conviene añadirla (03 §5, E2) |
 | 4 | Ejecución sin usuario root: docker compose exec -it <api/worker> whoami e id confirman un usuario no privilegiado; los permisos de escritura se limitan a los directorios requeridos por Laravel. | **Sí** | `whoami` → `appuser` e `id` → `uid=1000(appuser)` en api, worker y scheduler; escritura solo en `storage/`, `bootstrap/cache` (tmpfs), `/tmp`, `/config`, `/data` y `app_keys` (solo la api); raíz en solo lectura (03 §3.2 y §3.4). Capturas `fase_2/…224436.png` (api `whoami`/`id`), `…224447.png` (worker y scheduler `id`; `ls -ld`: `/var/www/html` de root, `bootstrap/cache` de appuser `drwx------`), `…224500.png` (`touch /var/www/html/x` → `Read-only file system`) | Se usó `exec -T` en lugar de `-it` (mismo resultado, sin terminal interactiva). En la captura, la salida de `worker whoami` no se ve (solo su `id`); conviene repetirla |
 | 5 | Red aislada y cierre de puertos: PostgreSQL (5432) y Redis (6379) usan expose: o red bridge interna sin ports:. Un intento de conexión desde el host es rechazado, mientras la API conecta por nombre DNS interno. | **Sí** | `db` y `redis` solo con `expose` en la red `backend` (`internal: true`), sin `ports`. Capturas `fase_3/…232808.png` (`verificar-puertos.ps1`: 5432/5433/5434/6379 cerrados, API 200), `…232836.png` (`PortBindings` `{}` en db y redis; `Test-NetConnection 5432` → `False`), `…232842.png` (6379 → `False`); "Antes": `fase_3/antes-5433-abierto.png`. Conexión por DNS interno: 04 §4.5 (`DB_HOST=db`, `REDIS_HOST=redis`, PostgreSQL OK, Redis PING) | La parte "la API conecta por nombre DNS interno" está verificada en el texto, pero **no tiene captura**: conviene capturar 04 §5, E5 |
 | 6 | Persistencia con volúmenes nombrados: PostgreSQL y Redis usan volúmenes nombrados (sin bind mounts de código). Tras docker compose down y docker compose up -d, los registros creados permanecen intactos. | **Parcial** | Volúmenes nombrados `postgres_data`, `redis_data`, `app_storage`, `app_keys`; sin bind mounts en el endurecido (captura `fase_1/…203125.png`: `bind=[]` en todos). `down` + `up -d` sin `-v` verificado tres veces: mismos pedidos y comprobantes, token anterior válido, "Nothing to migrate", AOF de Redis cargado (03 §3.3, §3.4; 05 §5.5) | **Verificado, pero sin captura** del antes/después de `down`/`up`. Para pasar a **Sí**: capturar 05 §7 C6 (o 03 §5 E6) |
 | 7 | Healthchecks y orden de arranque: PostgreSQL (pg_isready), Redis (redis-cli ping) y la API muestran estado healthy en docker compose ps; la API y el Worker dependen de BD/Redis con condition: service_healthy. | **Sí** | `compose.yaml`: `pg_isready`, `redis-cli ping` (autenticado), `curl /up`; api con `depends_on` db y redis `service_healthy`; worker y scheduler con db, redis y api `service_healthy`. Orden comprobado con `docker compose events` (05 §5.4). Captura `fase_4/…010030.png` (`docker compose ps`: los 5 `(healthy)`) | El orden de arranque solo está en el texto (05 §5.4), sin captura; si se quiere, capturar 05 §7 C4 |
-| 8 | Reinicio automático (resiliencia): los servicios críticos tienen política restart configurada; tras forzar la detención de un contenedor, Docker lo reinicia automáticamente y recupera el servicio. | **Sí** (con observación) | `restart: unless-stopped` en los 5 servicios. Proceso que termina por sí solo (`exec worker kill -TERM 1`) → reiniciado en 2,6 s y healthy en 5,0 s; Redis igual (menú vuelve a 200). Caída abrupta por SIGKILL desde la VM, sin la API de Docker → reiniciado solo (`RestartCount` +1, salida 137). Capturas `fase_4/…010119.png` y `…010136.png` (salida-worker y salida-redis: `RESULTADO … reinicio automatico: SI`), `…011954.png` y `sigkill-host-worker-ok.png` (SIGKILL: `reinicio automatico: SI`, `exit=0`), `…010232.png` (resumen) | **Observación:** en este Docker (Engine 29.10.1), `docker stop` y `docker kill` cuentan como **parada manual** y `unless-stopped` **no** los reinicia (capturas `…010157.png` y `…010232.png`: `kill-worker`, `kill-redis` y `stop-worker` → "reinicio automatico: NO"). Docker solo reinicia cuando el proceso cae por una causa ajena a su API (fallo, salida por `--max-time`, SIGKILL del núcleo como en un OOM). Por eso "forzar la detención" se demuestra matando el proceso, no con `docker kill`. No se probaron un OOM real ni el reinicio del motor (05 §5.3, §10). Cómo repetirlo: README, "Cómo comprobar el reinicio automático" |
-| 9 | Flujo E2E y diagnóstico en vivo: autenticación Sanctum/JWT con contexto Tenant operativa; POST /pedidos/ y PUT /pedidos/{id}/estado responden correctamente; docker compose logs -f evidencia ejecución de Background Jobs en cola y docker compose stats muestra consumo estable. | **Parcial** (máquina ajena: Fase 5) | En este equipo: `smoke-test.ps1` TODO OK (login JWT 200, `/me` con tenant `la-perla`, `POST /api/pedidos` 201, `PUT /api/pedidos/{id}/estado` 200, comprobante 200) (03 §3.4, 05 §5.5); logs del worker con `GenerateOrderReceipt … DONE` (03 §3.3). Captura `fase_4/…010254.png` (`docker compose stats --no-stream`: worker, scheduler, api y db; la fila de redis queda fuera de la imagen) | Sin captura del flujo E2E ni de los logs de jobs. `stats` es **una sola muestra**, no una observación en el tiempo ("consumo estable" sin medir). La autenticación es JWT (`php-open-source-saver/jwt-auth`), no Sanctum. Las rutas reales son `/api/pedidos` y `/api/pedidos/{id}/estado`. Falta repetirlo en otra máquina (Fase 5) |
+| 8 | Reinicio automático (resiliencia): los servicios críticos tienen política restart configurada; tras forzar la detención de un contenedor, Docker lo reinicia automáticamente y recupera el servicio. | **Sí** (con observación) | `restart: unless-stopped` en los 5 servicios. Proceso que termina por sí solo (`exec worker kill -TERM 1`) → reiniciado en 2,6 s y healthy en 5,0 s; Redis igual (menú vuelve a 200). Caída abrupta por SIGKILL desde la VM, sin la API de Docker → reiniciado solo (`RestartCount` +1, salida 137). Capturas `fase_4/…010119.png` y `…010136.png` (salida-worker y salida-redis: `RESULTADO … reinicio automatico: SI`), `…011954.png` y `sigkill-host-worker-ok.png` (SIGKILL: `reinicio automatico: SI`, `exit=0`), `…010232.png` (resumen). **Hora real de `--max-time`:** `cierre_mismo_equipo/…023333.png` (`docker compose logs --tail 30 worker`) muestra `07:18:50 Worker STOPPED Maximum run time exceeded` seguido de un nuevo arranque del entrypoint (`arrancando como usuario appuser`, `ejecutando: php artisan queue:work …`) sin intervención manual, y después el worker procesando jobs | **Observación:** en este Docker (Engine 29.10.1), `docker stop` y `docker kill` cuentan como **parada manual** y `unless-stopped` **no** los reinicia (capturas `…010157.png` y `…010232.png`: `kill-worker`, `kill-redis` y `stop-worker` → "reinicio automatico: NO"). Docker solo reinicia cuando el proceso cae por una causa ajena a su API (fallo, salida por `--max-time`, SIGKILL del núcleo como en un OOM). Por eso "forzar la detención" se demuestra matando el proceso, no con `docker kill`. **Reinicio del motor de Docker: verificado en este equipo** (05 §10): tras reiniciar Docker Desktop, los 5 servicios volvieron solos y `healthy` (los mismos contenedores, `CREATED 20 hours ago`) y el contenedor antiguo `pedidos-saas-db-1` siguió `Exited`, sin puertos. Capturas `cierre_mismo_equipo/reinicio-motor-1-ps-al-volver.png` (5 en `Up About a minute (healthy)`), `reinicio-motor-2-contenedor-antiguo-detenido.png` y `reinicio-motor-3-ps-healthy.png` (`Up 3 minutes (healthy)`). No se probó un OOM real (05 §5.3, §10). Cómo repetirlo: README, "Cómo comprobar el reinicio automático" |
+| 9 | Flujo E2E y diagnóstico en vivo: autenticación Sanctum/JWT con contexto Tenant operativa; POST /pedidos/ y PUT /pedidos/{id}/estado responden correctamente; docker compose logs -f evidencia ejecución de Background Jobs en cola y docker compose stats muestra consumo estable. | **Parcial** (máquina ajena: Fase 5) | En este equipo: `smoke-test.ps1` TODO OK (login JWT 200, `/me` con tenant `la-perla`, `POST /api/pedidos` 201, `PUT /api/pedidos/{id}/estado` 200, comprobante 200) (03 §3.4, 05 §5.5); logs del worker con `GenerateOrderReceipt … DONE` (03 §3.3). Capturas `cierre_mismo_equipo/…023258.png` (`smoke-test.ps1` contra `127.0.0.1:8080`: login 200, `/me` rol admin y tenant `la-perla`, `POST /api/pedidos` 201 con id 8 en `recibido`, `PUT /api/pedidos/8/estado` 200 `confirmado`, comprobante 200; `TODO OK`), `cierre_mismo_equipo/…023333.png` (logs del worker: `App\Jobs\GenerateOrderReceipt … RUNNING` / `DONE` a las 07:32:49) y `fase_4/…010254.png` (`docker compose stats --no-stream`: worker, scheduler, api y db; la fila de redis queda fuera de la imagen) | Las capturas de `cierre_mismo_equipo/` son **de este mismo equipo**, no de la máquina ajena. Los logs se capturaron con `logs --tail 30`, no en vivo con `-f`. `stats` es **una sola muestra**, no una observación en el tiempo ("consumo estable" sin medir). La autenticación es JWT (`php-open-source-saver/jwt-auth`), no Sanctum. Las rutas reales son `/api/pedidos` y `/api/pedidos/{id}/estado`. Falta repetirlo en otra máquina (Fase 5) |
+
+Capturas complementarias, no citadas en las filas anteriores:
+
+| Captura | Qué muestra | Criterios |
+|---|---|---|
+| `fase_0/Captura de pantalla 2026-12-21 175156.png` | **Antes:** stack antiguo con `docker-compose.yml`; `docker compose ps` con `0.0.0.0:8000`, `0.0.0.0:5433` y `0.0.0.0:5173` publicados; `docker compose images` con `pedidos-saas-app` y `pedidos-saas-queue` de **966 MB** cada una; `exec app whoami` → `root` | 3, 4, 5 |
+| `fase_0/Captura de pantalla 2026-12-21 175210.png` | **Antes:** `exec app id` → `uid=0(root)`; `Test-NetConnection localhost -Port 5433` → `True`; `docker compose stats --no-stream` del stack antiguo | 4, 5, 9 |
+| `fase_1/Captura de pantalla 2026-12-21 203008.png` | Fase 1: `copy .env.example .env`, `git status` limpio y `docker compose config --quiet` con `exit=0` en el perfil endurecido y en el de desarrollo | 1, 2 |
 
 ### Resultado
 
@@ -326,20 +348,38 @@ verificar (2).
 corre sin root y con el sistema de archivos en solo lectura y sin capacidades, y solo publica
 la API en `127.0.0.1:8080`. PostgreSQL y Redis quedan en una red interna sin puertos en el host. Los
 5 servicios tienen healthcheck, arranque ordenado y `restart: unless-stopped`, comprobado ante la caída
-real de un proceso (`docker stop`/`kill` se tratan como paradas manuales). Pendiente: el clon
-limpio y el flujo E2E en una máquina ajena (Fase 5), capturas de persistencia y del flujo E2E, y
-dar por expuesta la contraseña antigua que sigue en el historial de Git.
+real de un proceso (`docker stop`/`kill` se tratan como paradas manuales) y ante la salida real
+del worker por `--max-time`. Pendiente: el clon limpio y el flujo E2E en una máquina ajena
+(Fase 5), la captura de persistencia y varias muestras de `stats`. La contraseña antigua que
+sigue en el historial de Git queda como riesgo residual documentado (abajo).
+
+### Riesgo residual: contraseña antigua en el historial de Git
+
+- **Qué queda:** el valor de la contraseña de desarrollo anterior de PostgreSQL
+  (`POSTGRES_PASSWORD` / `DB_PASSWORD`) sigue en commits antiguos de `docker-compose.yml`,
+  `src/.env.example` y `src/phpunit.xml`. No está en ningún archivo actual del repositorio
+  (comprobado en la auditoría final: 0 coincidencias en el árbol de `main`).
+- **Decisión:** no se reescribe el historial de Git.
+- **Por qué el riesgo es bajo:** esa contraseña **no protege ningún servicio expuesto**. Ni el
+  perfil endurecido ni el de desarrollo la usan: sus credenciales salen del `.env` local, que nunca
+  se ha versionado. La única base que la usa es la del stack antiguo (`pedidos-saas-db-1`,
+  volumen `pedidos-saas_postgres_data`), y ese contenedor está detenido (`Exited`) desde la
+  Fase 3, sin ningún puerto publicado activo.
+- **Condición para que siga así:** no volver a arrancar los contenedores antiguos
+  (`docker start pedidos-saas-db-1` reabriría el 5433 en `0.0.0.0` con esa contraseña; ver
+  sección 3.2).
+- **Regla:** la contraseña se considera expuesta y **no debe reutilizarse** en ningún `.env`, en
+  ningún entorno ni en ningún otro servicio.
 
 ### Capturas que faltan para subir marcas
 
 | Criterio | Captura sugerida | Comando |
 |---|---|---|
 | 6 | Pedidos y comprobante antes y después de `down` + `up -d` | 05 §7, C6 (con `down`/`up` sin `-v` de C4) |
-| 9 | Prueba de humo, `logs -f worker` con `GenerateOrderReceipt … DONE` y varias muestras de `stats` | `scripts\smoke-test.ps1`; `docker compose logs -f worker`; `docker compose stats` (sin `--no-stream`, unos minutos) |
+| 9 | Varias muestras de `stats` (la prueba de humo y los logs de jobs ya tienen captura en `cierre_mismo_equipo/`, de este equipo); repetir todo en la máquina ajena | `docker compose stats` (sin `--no-stream`, unos minutos); en la Fase 5, `scripts\smoke-test.ps1` o el flujo con `curl` del README y `docker compose logs -f worker` |
 | 5 | Conexión por DNS interno desde api y worker | 04 §5, E5 |
 | 3 / 4 | Ausencia de composer/git/node; `whoami` del worker | 03 §5, E2; `docker compose exec worker whoami` |
 | 2 | Clon limpio completo | Fase 5 |
 
 Nota: la captura `fase_4/…011954.png` muestra que la prueba `sigkill-host-worker` **del script**
-sí se ejecutó (01:17:57, `RESULTADO: OK`, `exit=0`), aunque 05 §10 la da como "no se ha vuelto a
-ejecutar". Esa línea de 05 quedó desactualizada.
+sí se ejecutó (01:17:57, `RESULTADO: OK`, `exit=0`); 05 §10 ya lo recoge.

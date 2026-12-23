@@ -1,11 +1,13 @@
 # =============================================================================
-# pedidos-saas · perfil ENDURECIDO (Fase 1: estructura de orquestación)
+# pedidos-saas · perfil ENDURECIDO (entrega y servidor)
 #
 # Uso:     copiar .env.example a .env  →  docker compose up -d --build
-# Diseño:  docs/informe/01-diagnostico.md (sección 3) y docs/informe/02-fase1.md
+# Diseño:  docs/informe/01-diagnostico.md (sección 3) y docs/informe/02-fase1.md;
+#          estado final en docs/informe/06-cierre.md.
 #
-# - Nombre de proyecto propio: sus volúmenes son pedidos-saas-hardened_*,
-#   así que NUNCA toca pedidos-saas_postgres_data (la base de desarrollo).
+# - Nombre de proyecto propio: sus volúmenes son pedidos-saas-hardened_*, distintos
+#   de los del perfil de desarrollo (pedidos-saas-dev_*, compose.dev.yaml) y de los
+#   del stack antiguo ya retirado (pedidos-saas_*), que nunca se tocan.
 # - Sin bind mounts de código, sin Vite, sin puertos en db ni redis.
 # - Único puerto publicado: la API en 127.0.0.1:${APP_PORT:-8080}.
 # - Credenciales: una sola fuente de verdad en .env (POSTGRES_*, REDIS_PASSWORD).
@@ -47,9 +49,11 @@ x-app: &app
     # docker/php/entrypoint.sh lee/genera aquí APP_KEY y JWT_SECRET (volumen
     # app_keys) cuando llegan vacíos desde .env. Si .env trae valor, se respeta.
     APP_KEYS_DIR: /var/lib/app-keys
-  # F4 (H17): si el proceso principal termina por la razón que sea (fallo,
-  # docker kill, salida limpia por --max-time), Docker lo vuelve a arrancar.
-  # Solo NO lo hace si alguien lo detuvo a mano (docker stop / compose stop).
+  # F4 (H17): si el proceso principal termina por sí solo (fallo, caída abrupta
+  # como un SIGKILL del núcleo, salida limpia por --max-time), Docker lo vuelve a
+  # arrancar. NO lo hace si la parada pasa por la API de Docker: docker stop,
+  # docker compose stop y también docker kill cuentan como parada manual
+  # (comprobado con Engine 29.10.1; docs/informe/05-fase4.md, sección 5.3).
   restart: unless-stopped
   # Usuario no root: lo fija la imagen (USER appuser, uid 1000); no se fuerza aquí.
   #
@@ -198,7 +202,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - backend
-    # Healthcheck que ya existía en docker-compose.yml: pg_isready con el usuario
+    # Healthcheck heredado del compose antiguo (ya retirado): pg_isready con el usuario
     # y la base configurados (no necesita contraseña: solo pregunta si el
     # servidor acepta conexiones). start_interval acelera el primer "healthy".
     healthcheck:

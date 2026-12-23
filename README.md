@@ -9,14 +9,36 @@ El proceso de endurecimiento, con evidencias "Antes" y "Después", está en
 
 ## Inicio rápido (perfil endurecido)
 
-Requisitos: Docker Desktop (o Docker Engine) con Docker Compose v2. No hace falta PHP,
-Composer ni Node en el equipo.
+Requisitos (no hace falta PHP, Composer ni Node en el equipo):
+
+| Requisito | Versión | Justificación |
+|---|---|---|
+| Docker Engine (o Docker Desktop, que lo incluye) | **Mínimo 25.0** | Los healthchecks usan `start_interval`, y la documentación oficial de Docker dice de esa opción: *"This option requires Docker Engine version 25.0 or later."* ([referencia del Dockerfile, HEALTHCHECK](https://docs.docker.com/reference/dockerfile/#healthcheck)) |
+| Docker Compose (plugin `docker compose`, no el antiguo `docker-compose`) | **Recomendado:** una versión reciente | La documentación oficial no fija una versión mínima para lo que usa este proyecto (`start_interval`, `depends_on` con `service_healthy`, y `!reset`/`!override` en el perfil de desarrollo). Probado con Compose 5.8.1 y Engine 29.10.1 |
+| Conexión a Internet y espacio en disco (orientativo: unos 3 GB) | — | La imagen final ocupa 477 MB, pero el build usa además imágenes intermedias (Node, Composer), PostgreSQL y Redis. El primer `up --build` descarga las imágenes base y dependencias (Composer y npm) y compila la imagen: tarda varios minutos. Los siguientes arranques son de segundos |
+
+Para ver tus versiones: `docker version --format '{{.Server.Version}}'` y `docker compose version`.
+En Linux, si `docker` responde *permission denied*, usa `sudo` o añade tu usuario al grupo
+`docker`.
+
+Windows (PowerShell):
 
 ```powershell
-git clone <url-del-repositorio> pedidos-saas
+git clone https://github.com/2005amytomala-sil/pedidos-saas.git pedidos-saas
 cd pedidos-saas
-Copy-Item .env.example .env       # Linux/macOS: cp .env.example .env
+Copy-Item .env.example .env
 notepad .env                      # cambia POSTGRES_PASSWORD y REDIS_PASSWORD (sin el carácter $)
+docker compose up -d --build
+docker compose ps                 # espera a ver los 5 servicios (healthy)
+```
+
+Linux y macOS (bash/zsh):
+
+```sh
+git clone https://github.com/2005amytomala-sil/pedidos-saas.git pedidos-saas
+cd pedidos-saas
+cp .env.example .env
+nano .env                         # (o tu editor) cambia POSTGRES_PASSWORD y REDIS_PASSWORD (sin el carácter $)
 docker compose up -d --build
 docker compose ps                 # espera a ver los 5 servicios (healthy)
 ```
@@ -25,9 +47,62 @@ La API queda en **http://127.0.0.1:8080** (solo en este equipo; el puerto se cam
 `APP_PORT` en `.env`). Comprobación rápida:
 
 ```powershell
+# Windows PowerShell
 curl.exe -s -o NUL -w "%{http_code}`n" http://127.0.0.1:8080/up      # 200
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke-test.ps1
 ```
+
+```sh
+# Linux y macOS
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/up      # 200
+```
+
+`scripts/smoke-test.ps1` también debería funcionar en Linux y macOS con PowerShell 7
+(`pwsh -File scripts/smoke-test.ps1`), pero **no se ha probado** ahí. Sin PowerShell, usa el
+flujo con `curl` de la sección siguiente.
+
+### Flujo de extremo a extremo con `curl` (sin PowerShell)
+
+Hace lo mismo que la prueba de humo: login JWT, `POST /api/pedidos` y
+`PUT /api/pedidos/{id}/estado`. Solo necesita `curl` y `sed` (vienen con Linux, macOS y Git
+Bash). Crea un pedido de prueba en la base. Requiere los datos demo (`SEED_DEMO=true`, el valor
+de `.env.example`). **No probado en Linux ni macOS.**
+
+```sh
+BASE=http://127.0.0.1:8080
+
+# 1. Login: guarda el token en una variable sin mostrarlo.
+#    sed extrae el valor de "access_token" de la respuesta JSON.
+TOKEN=$(curl -s -X POST "$BASE/api/auth/login" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json' \
+  -d '{"email":"admin@la-perla.test","password":"password"}' \
+  | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+echo "token: ${#TOKEN} caracteres"          # debe ser mayor que 0
+
+# 2. Primer producto del restaurante (id del primer elemento de "data")
+PRODUCTO=$(curl -s "$BASE/api/products" -H "Authorization: Bearer $TOKEN" -H 'Accept: application/json' \
+  | sed -n 's/^{"data":\[{"id":\([0-9]*\).*/\1/p')
+echo "producto: $PRODUCTO"
+
+# 3. POST /api/pedidos (esperado: HTTP 201 y "status":"recibido")
+PEDIDO=$(curl -s -X POST "$BASE/api/pedidos" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json' \
+  -d "{\"customer_name\":\"Prueba curl\",\"customer_phone\":\"0990000000\",\"payment_method\":\"efectivo\",\"items\":[{\"product_id\":$PRODUCTO,\"quantity\":1}]}" \
+  | sed -n 's/^{"data":{"id":\([0-9]*\).*/\1/p')
+echo "pedido: $PEDIDO"
+
+# 4. PUT /api/pedidos/{id}/estado (esperado: HTTP 200 y "status":"confirmado")
+curl -s -w '\nHTTP %{http_code}\n' -X PUT "$BASE/api/pedidos/$PEDIDO/estado" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json' \
+  -d '{"estado":"confirmado"}' | grep -o '"status":"[a-z_]*"\|HTTP [0-9]*'
+
+unset TOKEN
+```
+
+Si tienes [`jq`](https://jqlang.org/), puedes extraer los valores de forma más robusta:
+`| jq -r .access_token`, `| jq -r '.data[0].id'` y `| jq -r .data.id` en lugar de cada `sed`.
+Si `PRODUCTO` sale vacío o el pedido responde 409, ese producto no tiene stock: elige otro
+id de `GET /api/products`. Probado en Windows con Git Bash; no probado en Linux ni macOS.
 
 En el primer arranque, sin pasos manuales, la api:
 
@@ -104,6 +179,17 @@ Compose lo usa para interpolar `compose.yaml` y como `env_file` de api, worker y
 
 Si falta una credencial obligatoria, Compose se niega a arrancar con un mensaje
 ("Define POSTGRES_PASSWORD en .env"). `.env` no se versiona ni entra en la imagen.
+
+- **Contraseñas:** usa solo letras, números, `-` y `_`. Evita sobre todo `$` (Compose lo
+  interpreta como variable), `#` precedido de espacio (empieza un comentario), espacios y comillas.
+- **Si cambias `APP_PORT`** (por ejemplo a 8090 porque el 8080 está ocupado):
+  1. pon el mismo puerto en `APP_URL` (`http://localhost:8090`);
+  2. recrea los servicios con `docker compose up -d`;
+  3. pasa el puerto a las comprobaciones: `scripts\smoke-test.ps1 -BaseUrl http://127.0.0.1:8090`,
+     `scripts\verificar-puertos.ps1 -ApiPort 8090` y `BASE=http://127.0.0.1:8090` en el flujo con
+     `curl`.
+- Puertos opcionales del perfil de desarrollo (`DEV_APP_PORT`, `VITE_PORT`, `DEV_DB_PORT`): vienen
+  comentados en `.env.example` con sus valores por defecto.
 
 ## Perfiles
 
@@ -470,23 +556,23 @@ vuelve a consultar los productos del restaurante y determina el total final.
 
 ## Panel del personal (paso 7B)
 
-Abre `http://127.0.0.1:8080/panel/login` e inicia sesion con el correo y la
-contrasena de demostracion documentados arriba. El token JWT y su vencimiento
-se guardan en `sessionStorage` de esa pestana. Al vencer, ser rechazado por la
-API o cerrar sesion, el panel regresa al login. No se guarda un tenant en la
+Abre `http://127.0.0.1:8080/panel/login` e inicia sesión con el correo y la
+contraseña de demostración documentados arriba. El token JWT y su vencimiento
+se guardan en `sessionStorage` de esa pestaña. Al vencer, ser rechazado por la
+API o cerrar sesión, el panel regresa al login. No se guarda un tenant en la
 URL: el panel obtiene usuario, restaurante, rol y tema desde `GET /api/auth/me`.
 
 - Admin y empleado ven pedidos. La lista permite filtrar por estado, paginar y
-  se actualiza cada 15 segundos. El detalle muestra el numero aleatorio de
-  confirmacion del cliente, lineas, total e historial; los pedidos de cliente
+  se actualiza cada 15 segundos. El detalle muestra el número aleatorio de
+  confirmación del cliente, líneas, total e historial; los pedidos de cliente
   muestran el actor como "Cliente sin cuenta".
 - Los botones de estado siguen las transiciones permitidas por la API. Cancelar
-  solo aparece para admin y pide confirmacion antes de enviar la solicitud.
-- Solo admin ve la seccion Productos, donde puede listar, crear, editar y
-  activar o pausar productos y asignar su categoria. La API conserva las
+  solo aparece para admin y pide confirmación antes de enviar la solicitud.
+- Solo admin ve la sección Productos, donde puede listar, crear, editar y
+  activar o pausar productos y asignar su categoría. La API conserva las
   respuestas 403 para escrituras no autorizadas.
 - El panel toma los colores del restaurante autenticado. Empleado y admin
-  comparten la vista; las opciones administrativas se muestran segun el rol
+  comparten la vista; las opciones administrativas se muestran según el rol
   devuelto por la API. Los datos se insertan como texto, no como HTML.
 
 En el perfil endurecido, los recursos del panel vienen ya compilados en la imagen
@@ -496,50 +582,50 @@ en caliente en `http://127.0.0.1:5173` y el panel se abre en
 pruebas del panel se ejecutan con
 `docker compose @dev exec -T api with-keys php artisan test` y usan `pedidos_saas_test`.
 
-El login usa un tema gris neutro hasta validar la cuenta. El menu ofrece filtros
-por categoria, busqueda y el boton “Cargar mas”; los productos ya agregados
+El login usa un tema gris neutro hasta validar la cuenta. El menú ofrece filtros
+por categoría, búsqueda y el botón “Cargar más”; los productos ya agregados
 permanecen en el carrito al cambiar filtros. En pantallas grandes el carrito
-queda fijo al desplazarse; en celular se abre desde el boton inferior con cantidad
+queda fijo al desplazarse; en celular se abre desde el botón inferior con cantidad
 y total estimado.
 
 ## Inventario y pago simulado (paso 8B-1)
 
-`products.stock` es un entero nullable: `null` significa sin limite y `0` agotado.
+`products.stock` es un entero nullable: `null` significa sin límite y `0` agotado.
 Un stock finito no puede ser negativo. El panel permite fijarlo o ajustarlo como
 admin; cada ajuste queda en `stock_movements`. Crear un pedido bloquea sus productos
-en orden ascendente de id, agrupa lineas repetidas, valida y descuenta dentro de una
-transaccion. Si falta inventario, responde 409 con producto, cantidad solicitada y
+en orden ascendente de id, agrupa líneas repetidas, valida y descuenta dentro de una
+transacción. Si falta inventario, responde 409 con producto, cantidad solicitada y
 disponible, y revierte el pedido completo. Cancelar, solo por admin en los estados
 iniciales, devuelve las unidades y registra el movimiento dentro de la misma
-transaccion.
+transacción.
 
-El menu publico solo expone `stock_status`: `agotado`, `ultimas_unidades` para un
+El menú público solo expone `stock_status`: `agotado`, `ultimas_unidades` para un
 stock de 1 a 5, o `disponible`; nunca muestra el conteo exacto. Al agregar unidades,
 el navegador consulta una respuesta booleana en disponibilidad. El backend vuelve
-a validar al confirmar el pedido, porque otra compra podria consumir existencias.
+a validar al confirmar el pedido, porque otra compra podría consumir existencias.
 
 Al pedir se elige efectivo o transferencia. Todo pedido empieza con pago
 `pendiente`; `payment_status`, `paid_at`, referencia y tenant enviados por el cliente
 no cambian el estado inicial. Admin o empleado del mismo restaurante confirman el
 pago mediante `POST /api/orders/{id}/payment` con una referencia opcional. Repetir
-la confirmacion no altera el primer pago. Transferencia debe estar pagada antes de
+la confirmación no altera el primer pago. Transferencia debe estar pagada antes de
 `en_preparacion`; efectivo antes de `entregado`. Cancelar un pedido pagado lo marca
-`reembolsado` y repone el stock de forma atomica en la misma transaccion. La migracion
+`reembolsado` y repone el stock de forma atómica en la misma transacción. La migración
 clasifica pedidos anteriores como efectivo y marca pagados los ya entregados.
 
-La respuesta publica de creacion incluye solo el numero de confirmacion, el metodo
-y el estado inicial del pago; no devuelve id interno, nombre, telefono, total ni
+La respuesta pública de creación incluye solo el número de confirmación, el método
+y el estado inicial del pago; no devuelve id interno, nombre, teléfono, total ni
 referencia.
 
-El seguimiento publico por el numero de confirmacion usa:
+El seguimiento público por el número de confirmación usa:
 
 ```text
 GET /api/public/restaurants/{slug}/orders/{order_number}
 ```
 
-Devuelve estado del pedido, metodo y estado del pago y fecha de pago. No devuelve
-nombre, telefono, total ni referencia. El menu consulta este endpoint desde la
-confirmacion del pedido y permite actualizar el estado manualmente.
+Devuelve estado del pedido, método y estado del pago y fecha de pago. No devuelve
+nombre, teléfono, total ni referencia. El menú consulta este endpoint desde la
+confirmación del pedido y permite actualizar el estado manualmente.
 
 Para probar inventario desde PowerShell, crea un producto con stock finito y
 consulta su stock en la API autenticada:
@@ -562,7 +648,7 @@ Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:8080/api/orders/$orderId/
   -Headers $headers -ContentType 'application/json' -Body (@{ status = 'en_preparacion' } | ConvertTo-Json)
 ```
 
-Para comprobar una cancelacion pagada y el reembolso automatico, crea otro pedido
+Para comprobar una cancelación pagada y el reembolso automático, crea otro pedido
 en estado inicial, registra el pago y cancela como admin:
 
 ```powershell
@@ -663,17 +749,17 @@ $id = $first.data.id
 Invoke-RestMethod -Method Put -Uri "http://127.0.0.1:8080/api/pedidos/$id/estado" -Headers $headers -ContentType 'application/json' -Body (@{ estado = 'confirmado' } | ConvertTo-Json)
 ```
 
-## Imagenes, notificaciones y colas (paso 8C)
+## Imágenes, notificaciones y colas (paso 8C)
 
 El panel permite al admin subir o quitar una imagen de cada producto. Se aceptan
-JPG, JPEG, PNG y WEBP de hasta 2 MB y dimensiones maximas de 4096 x 4096. Los
+JPG, JPEG, PNG y WEBP de hasta 2 MB y dimensiones máximas de 4096 x 4096. Los
 archivos reciben un nombre aleatorio y se guardan en
 `storage/app/public/products/{tenant_id}/`; `storage:link` se ejecuta durante
-el arranque del contenedor. Sin imagen personalizada, el menu busca una imagen
-en `public/images/restaurants` normalizando tildes, `ñ`, mayusculas y espacios.
-Los archivos existentes se conservan; no se renombran automaticamente.
+el arranque del contenedor. Sin imagen personalizada, el menú busca una imagen
+en `public/images/restaurants` normalizando tildes, `ñ`, mayúsculas y espacios.
+Los archivos existentes se conservan; no se renombran automáticamente.
 
-Las imagenes subidas y los comprobantes viven en el volumen nombrado `app_storage`
+Las imágenes subidas y los comprobantes viven en el volumen nombrado `app_storage`
 (montado en `/var/www/html/storage`), que comparten api, worker y scheduler: se
 conservan al recrear los contenedores (`down`/`up`) y solo se pierden con `down -v`.
 
@@ -684,20 +770,20 @@ termina por `--max-time` y Docker lo vuelve a levantar (`restart: unless-stopped
 Tras cambiar el código de un job en el perfil de desarrollo, reinicia el worker con
 `docker compose @dev restart worker`.
 
-La aplicacion usa `MAIL_MAILER=log`: no envia correo SMTP real. Con
-`LOG_CHANNEL=stderr` los mensajes deberian verse en `docker compose logs worker`
+La aplicación usa `MAIL_MAILER=log`: no envía correo SMTP real. Con
+`LOG_CHANNEL=stderr` los mensajes deberían verse en `docker compose logs worker`
 (no verificado con un correo real). Configura un mailer real solo cuando quieras
-enviar correos a clientes; entonces el worker necesitaria salida a Internet (hoy
-solo esta en la red interna `backend`).
+enviar correos a clientes; entonces el worker necesitaría salida a Internet (hoy
+solo está en la red interna `backend`).
 
 Los pedidos aceptan `customer_email` opcional. Sin correo se conserva un evento
 con estado `omitida`; con correo se registran intentos y resultado en
-`order_notifications`. Las tareas se despachan tras confirmar la transaccion,
-incluidas creacion, primer pago, transiciones efectivas y cancelacion. El panel
+`order_notifications`. Las tareas se despachan tras confirmar la transacción,
+incluidas creación, primer pago, transiciones efectivas y cancelación. El panel
 muestra el historial y permite abrir el comprobante. `GET
 /api/pedidos/{id}/notificaciones` y `GET /api/pedidos/{id}/comprobante` requieren
 JWT y pertenecen al tenant autenticado. El comprobante se genera como HTML
-imprimible; no se instalo ni se genero un PDF.
+imprimible; no se instaló ni se generó un PDF.
 
 El scheduler registra también la poda diaria de jobs fallidos antiguos
 (`queue:prune-failed --hours=168`); la ejecuta el servicio `scheduler`.
