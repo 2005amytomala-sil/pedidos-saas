@@ -330,6 +330,11 @@ foreach ($s in 'api','worker','scheduler') { "== $s"; $php | docker compose exec
 Remove-Variable php
 ```
 
+> **Nota (Git Bash):** E5 no usa `sh -c`; por eso funciona en PowerShell. Si compruebas la
+> conexión con una consulta con comillas anidadas dentro de `sh -c '...'` (por ejemplo, `psql`
+> con `-c "select …"`), ejecútala en **Git Bash**: en Windows PowerShell 5.1 devuelve vacío
+> (06 §7.3).
+
 El código PHP entra por la entrada estándar y no como argumento: así Windows PowerShell 5.1 no
 altera las comillas. Solo imprime el **tipo** de excepción, nunca el mensaje, que podría
 contener datos de conexión.

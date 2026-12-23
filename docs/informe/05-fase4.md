@@ -636,6 +636,11 @@ docker compose -f compose.yaml ps --format "table {{.Service}}\t{{.Status}}"
 En la ventana 2 se ve `Waiting` → `Healthy` de db y redis antes de `Starting` de la api, y lo
 mismo de la api antes de worker y scheduler. En la ventana 1, los `health_status: healthy`.
 
+> **Nota (Git Bash):** si alrededor del `down`/`up` compruebas los registros con una consulta
+> `psql` con comillas anidadas dentro de `sh -c '...'` (como en 06 §7.2), ejecútala en
+> **Git Bash**: en Windows PowerShell 5.1 devuelve vacío. Los comandos de C4 no llevan comillas
+> anidadas y funcionan en PowerShell.
+
 **C5. Prueba de resiliencia** (la línea de tiempo es la captura principal; tarda unos 2 min)
 
 ```powershell
@@ -670,6 +675,12 @@ docker compose -f compose.yaml logs --no-log-prefix api | Select-String "APP_KEY
 docker compose -f compose.yaml logs --no-log-prefix redis | Select-String "append only file"
 docker volume ls --format "{{.Name}}" | Select-String "pedidos-saas"
 ```
+
+> **Nota (Git Bash):** las consultas con comillas anidadas dentro de `sh -c '...'` (por ejemplo,
+> el recuento de pedidos con `psql` de 06 §7.2) se ejecutan en **Git Bash**: en Windows
+> PowerShell 5.1 devuelven vacío (captura `persistencia_mismo_equipo/clon_limpio_mismo_equipo/clon-6-logs-stats.png`).
+> Los comandos de C6 no llevan comillas anidadas (el `find` usa solo comillas simples
+> exteriores) y funcionan en PowerShell.
 
 **C7. Scheduler (H19)**
 

@@ -174,6 +174,9 @@ ni el contenido de `/var/lib/app-keys` ni `.env`.
 > `for` de bash). En esta fase, E2 y E4 se ejecutaron desde Git Bash, y E5/E6 con un script
 > de PowerShell equivalente (fuera del repo). Los comandos de abajo son la versión limpia de
 > lo ejecutado, no una copia literal.
+>
+> **Comprobado en el cierre (06 §7.3):** en Windows PowerShell 5.1, una consulta `psql` así
+> devuelve vacío; ejecútala en Git Bash.
 
 **E1. Tamaño y capas**
 
