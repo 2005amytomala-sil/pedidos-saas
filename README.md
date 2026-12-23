@@ -277,6 +277,13 @@ Scripts de verificación (Windows PowerShell 5.1, desde la raíz):
 | `scripts\verificar-puertos.ps1` | 5432, 5433, 5434 y 6379 cerrados en el host, y la API respondiendo. Con el perfil dev levantado, el 5434 aparecerá abierto: es lo esperado |
 | `scripts\probar-resiliencia.ps1` | Reinicio automático de worker y Redis, y recuperación tras `docker kill`/`stop` |
 
+> **Importante: consultas con comillas anidadas dentro de `sh -c '...'`.** Los comandos que
+> llevan comillas dobles dentro de `sh -c '...'`, como
+> `docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -t -A -c "select count(*) from orders;"'`,
+> se ejecutan en **Git Bash** (o en bash/zsh de Linux y macOS). En **Windows PowerShell 5.1**
+> devuelven vacío, porque PowerShell altera las comillas al pasarlas a `docker.exe`. Los
+> scripts `.ps1` de arriba no tienen este problema.
+
 ## Cómo comprobar el reinicio automático
 
 Los 5 servicios tienen `restart: unless-stopped`. Esto significa: **Docker vuelve a arrancar un
@@ -407,6 +414,7 @@ cambiar la base: la guardia lo impedirá a propósito.
 | Error de clave de cifrado (`APP_KEY`) o de JWT en un `exec` del perfil dev | Falta `with-keys` delante de `php artisan` |
 | `executable file not found` al usar `with-keys` | Lo usaste en el perfil endurecido: ahí no existe ni hace falta |
 | `curl` en Windows PowerShell 5.1 no se comporta como el de Linux | Es un alias de `Invoke-WebRequest`: usa `curl.exe` o `Invoke-RestMethod` |
+| Una consulta `psql` dentro de `sh -c '...'` devuelve vacío en Windows PowerShell 5.1 | PowerShell altera las comillas anidadas: ejecútala en Git Bash |
 
 ## Aislamiento multitenant
 
