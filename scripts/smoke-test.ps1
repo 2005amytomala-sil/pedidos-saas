@@ -144,7 +144,9 @@ Write-Result 'POST /api/pedidos' (($r.Status -eq 201) -and $order) `
 if (-not $order) { exit 1 }
 
 # 5. Cambiar estado ---------------------------------------------------------
-$r = Invoke-Api -Method PUT -Path "/api/pedidos/$($order.id)/estado" -Headers $auth -Body @{ status = 'confirmado' }
+# La ruta en espanol recibe el campo "estado" (la inglesa PATCH /api/orders/{id}/status
+# recibe "status"); la respuesta devuelve siempre data.status.
+$r = Invoke-Api -Method PUT -Path "/api/pedidos/$($order.id)/estado" -Headers $auth -Body @{ estado = 'confirmado' }
 $updated = ConvertFrom-JsonSafe $r.Body
 $newStatus = $null
 if ($updated) { $newStatus = $updated.data.status }

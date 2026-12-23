@@ -122,7 +122,10 @@
   nombres generados, aislamiento por tenant, vista previa, reemplazo y retirada.
 - [x] Cola database, tablas existentes de Laravel, servicio Docker `queue`,
   `storage:link` al arrancar y documentacion para volumen persistente en Railway
-  y worker separado.
+  y worker separado. (Sustituido en el endurecimiento con Docker: la cola y la caché
+  van ahora en Redis, el servicio se llama `worker`, hay un servicio `scheduler` y
+  `storage/` vive en el volumen nombrado `app_storage`; no hay despliegue en Railway.
+  Ver `README.md` y `docs/informe/06-cierre.md`.)
 - [x] Correo opcional del cliente, historial idempotente y eventos de creacion,
   primer pago, cambio efectivo de estado y cancelacion.
 - [x] Jobs con after-commit, reintentos, backoff, contexto tenant aislado, correo

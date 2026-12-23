@@ -710,13 +710,33 @@ docker compose -f compose.yaml stats --no-stream --format "table {{.Name}}\t{{.C
 - El primer arranque de un clon limpio (migraciones + seed) dentro de `start_period: 120s`: no
   se midió; con la base ya migrada la api tarda ~4,5 s. Se valida en la Fase 5.
 - Que el worker termine un job **en curso** al recibir SIGTERM (no había jobs en ejecución).
-- Una hora real de `--max-time` con la nueva configuración (se reprodujo la misma salida, código
-  0, con SIGTERM interno).
+- ~~Una hora real de `--max-time` con la nueva configuración (se reprodujo la misma salida, código
+  0, con SIGTERM interno).~~ **Verificado después (2026-12-22):** la captura
+  `evidencias/cierre_mismo_equipo/Captura de pantalla 2026-12-22 023333.png` (`docker compose logs --tail 30
+  worker`, tomada en este mismo equipo) muestra `07:18:50 Worker STOPPED Maximum run time exceeded`
+  y, a continuación, un nuevo arranque del entrypoint sin intervención manual; después el worker
+  procesa jobs (`GenerateOrderReceipt … DONE`). Ver 06-cierre.md, sección 6, criterio 8.
 - La ejecución real de las tareas diarias del scheduler.
-- Un OOM real, un reinicio del motor de Docker o del equipo (con `unless-stopped`, Docker
-  debería levantar los contenedores que no se pararon a mano; no probado). La muerte abrupta del
-  proceso sí se probó con SIGKILL desde la VM (sección 5.3.1), que es lo que hace el núcleo en
-  un OOM, pero no se provocó un OOM de verdad.
+- Un OOM real o un reinicio del equipo completo. La muerte abrupta del proceso sí se probó con
+  SIGKILL desde la VM (sección 5.3.1), que es lo que hace el núcleo en un OOM, pero no se provocó
+  un OOM de verdad.
+- ~~Un reinicio del motor de Docker~~ **Verificado después en este equipo (2026-12-22):** tras
+  reiniciar el motor de Docker (Docker Desktop), `unless-stopped` volvió a levantar solos los 5
+  servicios del perfil endurecido, y el contenedor antiguo, que no tiene política de reinicio,
+  siguió detenido. Capturas en `evidencias/cierre_mismo_equipo/`:
+  - `reinicio-motor-1-ps-al-volver.png`: `docker compose ps` con los 5 contenedores
+    `pedidos-saas-hardened-*` en `Up About a minute (healthy)`, worker incluido. Su columna
+    CREATED dice `20 hours ago`: son los **mismos** contenedores, reiniciados por Docker, no
+    recreados. Solo la api publica `127.0.0.1:8080->8080/tcp`.
+  - `reinicio-motor-2-contenedor-antiguo-detenido.png`:
+    `docker ps -a --filter "name=pedidos-saas-db-1"` → `Exited (0) 23 hours ago`, sin puertos:
+    el reinicio del motor no reabrió el 5433.
+  - `reinicio-motor-3-ps-healthy.png`: el mismo `docker compose ps`, `Up 3 minutes (healthy)`
+    en los 5.
+
+  Límite: las capturas muestran el estado después del reinicio, no el reinicio en sí (se hizo
+  desde Docker Desktop). En ninguna se ve un estado `health: starting`: en la primera, a "About a
+  minute", los 5 ya estaban `healthy`.
 - ~~La prueba `sigkill-host-worker` dentro del script, sin ejecutar~~ **Corregido (2026-12-22): sí
   se ejecutó y dio OK** (2026-12-22 01:17:57; captura `evidencias/fase_4/Captura de pantalla
   2026-12-22 011954.png`, con su continuación en `sigkill-host-worker-ok.png`): cola vacía,
